@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="20" fill="#1a1a2e"/>
+  <path d="M25 30h50v40H25z" fill="none" stroke="#e94560" stroke-width="3" rx="2"/>
+  <line x1="35" y1="45" x2="65" y2="45" stroke="#e94560" stroke-width="2"/>
+  <line x1="35" y1="55" x2="55" y2="55" stroke="#e94560" stroke-width="2"/>
+  <text x="50" y="78" text-anchor="middle" font-size="12" fill="#e94560" font-family="sans-serif">A</text>
+</svg>
