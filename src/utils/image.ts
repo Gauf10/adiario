@@ -4,7 +4,7 @@ export async function compressImage(file: File): Promise<File> {
   return imageCompression(file, {
     maxSizeMB: 1,
     maxWidthOrHeight: 1920,
-    useWebWorker: true,
+    useWebWorker: false,
     fileType: 'image/jpeg',
   })
 }

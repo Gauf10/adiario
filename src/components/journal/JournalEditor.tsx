@@ -1,22 +1,40 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import type { JournalEntry, SaveStatus, EcosLink } from '../../types/journal'
-import type { Tracker } from '../../types/tracker'
-import PhotoUpload from '../common/PhotoUpload'
+import type { Tracker, ReflectionPrompt } from '../../types/tracker'
 import SaveIndicator from '../common/SaveIndicator'
 import TrackerBadge from '../trackers/TrackerBadge'
 import EcosLinksSection from './EcosLinksSection'
+import ReflectionPrompts from './ReflectionPrompts'
+import MealsSection from './MealsSection'
+import RichEditor, { type RichEditorHandle } from './RichEditor'
+import PhotoCropper from '../common/PhotoCropper'
 import { matchTrackers } from '../../services/trackerService'
+import { uploadPhoto } from '../../lib/storage'
+import { ensureHtml } from '../../utils/contentFormat'
 
 interface JournalEditorProps {
   date: string
   entry: JournalEntry | null
   saveStatus: SaveStatus
   trackers: Tracker[]
+  ecosEnabled: boolean
+  reflectionPrompts: ReflectionPrompt[]
   onContentChange: (content: string) => void
   onSave: () => void
-  onPhotosUpload: (files: FileList) => void
   onDateChange: (delta: number) => void
   onEcosLinksChange: (links: EcosLink[]) => void
+  meals: { breakfast?: string; lunch?: string; dinner?: string; merienda?: string }
+  onMealsChange: (meals: { breakfast?: string; lunch?: string; dinner?: string; merienda?: string }) => void
+  onTrackersChange: (ignored: string[]) => void
+}
+
+function formatDate(dateStr: string): string {
+  const d = new Date(dateStr + 'T12:00:00')
+  const dayName = d.toLocaleDateString('es-AR', { weekday: 'long' })
+  const monthName = d.toLocaleDateString('es-AR', { month: 'long' })
+  const day = d.getDate()
+  const year = d.getFullYear()
+  return `${dayName.charAt(0).toUpperCase() + dayName.slice(1)} ${day} de ${monthName} de ${year}`
 }
 
 export default function JournalEditor({
@@ -24,21 +42,78 @@ export default function JournalEditor({
   entry,
   saveStatus,
   trackers,
+  ecosEnabled,
+  reflectionPrompts,
   onContentChange,
   onSave,
-  onPhotosUpload,
   onDateChange,
   onEcosLinksChange,
+  meals,
+  onMealsChange,
+  onTrackersChange,
 }: JournalEditorProps) {
-  const [content, setContent] = useState(entry?.content || '')
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [showLinkInput, setShowLinkInput] = useState(false)
-  const [linkUrl, setLinkUrl] = useState('')
-  const [linkText, setLinkText] = useState('')
+  const initialContent = ensureHtml(entry?.content || '')
+  const [content, setContent] = useState(initialContent)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
+  const [pendingCropFile, setPendingCropFile] = useState<File | null>(null)
+  const [uploadError, setUploadError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [ignoredTrackers, setIgnoredTrackers] = useState<string[]>(entry?.ignoredTrackers || [])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchIndex, setSearchIndex] = useState(0)
+  const [searchCount, setSearchCount] = useState(0)
+  const editorRef = useRef<RichEditorHandle>(null)
+  const initialSyncedRef = useRef(false)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout>>()
 
   useEffect(() => {
-    setContent(entry?.content || '')
-  }, [date, entry])
+    setContent(ensureHtml(entry?.content || ''))
+    initialSyncedRef.current = false
+    setSearchQuery('')
+    setSearchIndex(0)
+    setSearchCount(0)
+    setSearchOpen(false)
+  }, [date])
+
+  const activeSearchIndex = searchCount ? searchIndex % searchCount : 0
+
+  const stepSearch = useCallback(
+    (delta: number) => {
+      if (!searchCount) return
+      setSearchIndex((activeSearchIndex + delta + searchCount) % searchCount)
+    },
+    [searchCount, activeSearchIndex]
+  )
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchIndex(0)
+    setSearchCount(0)
+  }, [])
+
+  useEffect(() => {
+    if (!initialSyncedRef.current && entry) {
+      setContent(ensureHtml(entry.content || ''))
+      initialSyncedRef.current = true
+    }
+  }, [entry])
+
+  useEffect(() => {
+    setIgnoredTrackers(entry?.ignoredTrackers || [])
+  }, [entry, date])
+
+  const toggleTrackerIgnored = useCallback(
+    (id: string) => {
+      setIgnoredTrackers((prev) => {
+        const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+        onTrackersChange(next)
+        return next
+      })
+    },
+    [onTrackersChange]
+  )
 
   const handleChange = useCallback(
     (value: string) => {
@@ -48,196 +123,235 @@ export default function JournalEditor({
     [onContentChange]
   )
 
-  const handlePaste = useCallback(
-    (e: React.ClipboardEvent) => {
-      const text = e.clipboardData.getData('text/plain')
-      const html = e.clipboardData.getData('text/html')
-      if (html) {
-        const parser = new DOMParser()
-        const doc = parser.parseFromString(html, 'text/html')
-        const links = doc.querySelectorAll('a[href]')
-        if (links.length > 0) {
-          e.preventDefault()
-          let mdText = text
-          links.forEach((link) => {
-            const href = link.getAttribute('href') || ''
-            const linkText = link.textContent || href
-            mdText = mdText.replace(linkText, `[${linkText}](${href})`)
-          })
-          handleChange(content + mdText)
-          return
-        }
-      }
-      if (isUrl(text)) {
-        e.preventDefault()
-        handleChange(content + `[${text}](${text})`)
+  const uploadCroppedAndInsert = useCallback(
+    async (blob: Blob) => {
+      setUploadingPhoto(true)
+      setPendingCropFile(null)
+      setUploadError('')
+      try {
+        const file = new File([blob], 'photo.jpg', { type: 'image/jpeg' })
+        const url = await uploadPhoto(file, date, Date.now())
+        const imgHtml = `<img src="${url}" alt="Foto" />`
+        editorRef.current?.insertHtml(imgHtml)
+      } catch (err) {
+        console.error('Upload photo error:', err)
+        const code = (err as { code?: string })?.code || ''
+        const detail = code.includes('storage/') ? code.replace('storage/', '') : ''
+        setUploadError(
+          `No se pudo subir la foto${detail ? ` (${detail})` : ''}. Revisá la conexión y probá de nuevo.`
+        )
+      } finally {
+        setUploadingPhoto(false)
       }
     },
-    [content, handleChange]
+    [date]
   )
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
-        e.preventDefault()
-        onSave()
-      }
-      if (e.key === 'ArrowLeft' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault()
-        onDateChange(-1)
-      }
-      if (e.key === 'ArrowRight' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault()
-        onDateChange(1)
-      }
+  const handlePhotoUpload = useCallback(
+    (files: FileList) => {
+      const file = files[0]
+      if (file) setPendingCropFile(file)
     },
-    [onSave, onDateChange]
+    []
   )
 
-  const insertLink = useCallback(() => {
-    if (!linkUrl) return
-    const md = linkText ? `[${linkText}](${linkUrl})` : `<${linkUrl}>`
-    const textarea = textareaRef.current
-    if (textarea) {
-      const start = textarea.selectionStart
-      const before = content.slice(0, start)
-      const after = content.slice(textarea.selectionEnd)
-      handleChange(before + md + after)
-    } else {
-      handleChange(content + '\n' + md)
+  const handlePasteImage = useCallback(
+    (file: File) => setPendingCropFile(file),
+    []
+  )
+
+  const handleCopy = useCallback(() => {
+    const text = content.replace(/<[^>]+>/g, '').trim()
+    if (!text) return
+    const done = () => {
+      setCopied(true)
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
     }
-    setShowLinkInput(false)
-    setLinkUrl('')
-    setLinkText('')
-  }, [linkUrl, linkText, content, handleChange])
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => done())
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+      done()
+    }
+  }, [content])
 
-  const matchedTrackers = matchTrackers(content, trackers)
-  const dayName = new Date(date + 'T12:00:00').toLocaleDateString('es-AR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  })
+  const allMatchedTrackers = matchTrackers(content, trackers)
+  const matchedTrackers = allMatchedTrackers.filter((id) => !ignoredTrackers.includes(id))
+  const ignoredActive = allMatchedTrackers.filter((id) => ignoredTrackers.includes(id))
+  const dayName = formatDate(date)
+
+  const wordCount = content ? (() => {
+    let t = content.replace(/<(em|i)(\s[^>]*)?>[\s\S]*?<\/(\1)>/gi, '')
+    t = t.replace(/<[^>]+>/g, '').trim()
+    return t ? t.split(/\s+/).filter(Boolean).length : 0
+  })() : 0
+  const photoCount = (content.match(/<img\b/gi) || []).length
+  const trackerIcons = matchedTrackers
+    .map((id) => trackers.find((t) => t.id === id))
+    .filter(Boolean)
+    .map((t) => t!.icon)
+  const daySummary = [
+    photoCount > 0 && `📷 ${photoCount} ${photoCount === 1 ? 'foto' : 'fotos'}`,
+    wordCount > 0 && `📝 ${wordCount} ${wordCount === 1 ? 'palabra' : 'palabras'}`,
+    trackerIcons.length > 0 && trackerIcons.join(' '),
+  ]
+    .filter(Boolean)
+    .join('   ')
+
+  const DayHeader = () => (
+    <div className="journal-editor-header">
+      <button className="btn btn-icon" onClick={() => onDateChange(-1)} title="Día anterior">
+        ←
+      </button>
+      <div className="journal-editor-header-center">
+        <h2 className="journal-editor-date">{dayName}</h2>
+        {daySummary && <p className="journal-editor-summary">{daySummary}</p>}
+      </div>
+      <button className="btn btn-icon" onClick={() => onDateChange(1)} title="Día siguiente">
+        →
+      </button>
+    </div>
+  )
 
   return (
     <div className="journal-editor">
-      <div className="journal-editor-header">
-        <button className="btn btn-icon" onClick={() => onDateChange(-1)} title="Día anterior">
-          ←
-        </button>
-        <h2 className="journal-editor-date">{dayName}</h2>
-        <button className="btn btn-icon" onClick={() => onDateChange(1)} title="Día siguiente">
-          →
-        </button>
-      </div>
+      {pendingCropFile && (
+        <PhotoCropper
+          file={pendingCropFile}
+          onConfirm={uploadCroppedAndInsert}
+          onCancel={() => setPendingCropFile(null)}
+        />
+      )}
 
-      <div className="journal-editor-toolbar">
-        <button
-          className="btn btn-icon"
-          onClick={() => {
-            const textarea = textareaRef.current
-            if (!textarea) return
-            const start = textarea.selectionStart
-            const before = content.slice(0, start)
-            const after = content.slice(textarea.selectionEnd)
-            handleChange(before + '**' + after)
-          }}
-          title="Negrita"
-        >
-          <strong>B</strong>
-        </button>
-        <button
-          className="btn btn-icon"
-          onClick={() => {
-            const textarea = textareaRef.current
-            if (!textarea) return
-            const start = textarea.selectionStart
-            const before = content.slice(0, start)
-            const after = content.slice(textarea.selectionEnd)
-            handleChange(before + '*' + after)
-          }}
-          title="Cursiva"
-        >
-          <em>I</em>
-        </button>
-        <button
-          className="btn btn-icon"
-          onClick={() => {
-            const textarea = textareaRef.current
-            if (!textarea) return
-            const start = textarea.selectionStart
-            const before = content.slice(0, start)
-            const after = content.slice(textarea.selectionEnd)
-            handleChange(before + '\n- ' + after.trimStart())
-          }}
-          title="Lista"
-        >
-          •
-        </button>
-        <button
-          className="btn btn-icon"
-          onClick={() => setShowLinkInput(!showLinkInput)}
-          title="Enlace"
-        >
-          🔗
-        </button>
-        <div className="toolbar-spacer" />
-        <PhotoUpload onUpload={onPhotosUpload} />
-        <SaveIndicator status={saveStatus} />
-      </div>
+      <DayHeader />
 
-      {showLinkInput && (
-        <div className="link-input">
+      {searchOpen && (
+        <div className="day-search">
           <input
-            type="text"
-            placeholder="URL del enlace"
-            value={linkUrl}
-            onChange={(e) => setLinkUrl(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && insertLink()}
+            type="search"
+            className="day-search-input"
+            placeholder="Buscar en este día"
+            value={searchQuery}
             autoFocus
+            onChange={(e) => {
+              setSearchQuery(e.target.value)
+              setSearchIndex(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                stepSearch(e.shiftKey ? -1 : 1)
+              } else if (e.key === 'Escape') {
+                closeSearch()
+              }
+            }}
           />
-          <input
-            type="text"
-            placeholder="Texto del enlace (opcional)"
-            value={linkText}
-            onChange={(e) => setLinkText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && insertLink()}
-          />
-          <button className="btn btn-primary btn-sm" onClick={insertLink}>
-            Insertar
+          <span className="day-search-count">
+            {!searchQuery.trim()
+              ? ''
+              : searchCount
+                ? `${activeSearchIndex + 1} de ${searchCount}`
+                : 'Sin resultados'}
+          </span>
+          <button type="button" className="btn btn-icon btn-sm" onClick={() => stepSearch(-1)} disabled={!searchCount} title="Anterior">
+            ↑
+          </button>
+          <button type="button" className="btn btn-icon btn-sm" onClick={() => stepSearch(1)} disabled={!searchCount} title="Siguiente">
+            ↓
+          </button>
+          <button type="button" className="btn btn-icon btn-sm" onClick={closeSearch} title="Cerrar búsqueda">
+            ✕
           </button>
         </div>
       )}
 
-      <EcosLinksSection
-        links={entry?.ecosLinks || []}
-        onChange={onEcosLinksChange}
-      />
+      {uploadError && (
+        <div className="editor-error-banner" onClick={() => setUploadError('')}>
+          {uploadError}
+        </div>
+      )}
 
-      <textarea
-        ref={textareaRef}
-        className="journal-editor-textarea"
-        value={content}
-        onChange={(e) => handleChange(e.target.value)}
-        onPaste={handlePaste}
-        onKeyDown={handleKeyDown}
-        placeholder="¿Qué pasó hoy?"
-      />
+      <div className="rich-editor-wrap">
+        <button className="btn btn-icon btn-copy" onClick={handleCopy} title="Copiar todo el texto">
+          {copied ? '✓' : '⧉'}
+        </button>
+        <RichEditor
+          ref={editorRef}
+          content={content}
+          onChange={handleChange}
+          placeholder="¿Qué pasó hoy?"
+          onPhotoUpload={handlePhotoUpload}
+          onPasteImage={handlePasteImage}
+          uploadingPhoto={uploadingPhoto}
+          searchQuery={searchQuery}
+          searchIndex={activeSearchIndex}
+          onSearchCount={setSearchCount}
+          searchOpen={searchOpen}
+          onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+        />
+      </div>
+
+      <ReflectionPrompts content={content} prompts={reflectionPrompts} date={date} onInsert={(text) => editorRef.current?.insertText(text)} />
+
+      <MealsSection meals={meals} onChange={onMealsChange} />
+
+      {ecosEnabled && (
+        <EcosLinksSection
+          links={entry?.ecosLinks || []}
+          onChange={onEcosLinksChange}
+        />
+      )}
 
       <div className="journal-editor-trackers">
-        {matchedTrackers.map((id) => (
-          <TrackerBadge key={id} trackerId={id} trackers={trackers} />
-        ))}
+        {matchedTrackers.length > 0 && (
+          <>
+            <p className="journal-editor-trackers-label">✓ Trackers detectados hoy</p>
+            <div className="journal-editor-trackers-list">
+              {matchedTrackers.map((id) => (
+                <span key={id} className="tracker-badge-wrap">
+                  <TrackerBadge trackerId={id} trackers={trackers} />
+                  <button
+                    type="button"
+                    className="tracker-badge-remove"
+                    title="Quitar este hábito hoy (no contarlo)"
+                    onClick={() => toggleTrackerIgnored(id)}
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+        {ignoredActive.length > 0 && (
+          <>
+            <p className="journal-editor-trackers-label journal-editor-trackers-label--ignored">Quitados hoy</p>
+            <div className="journal-editor-trackers-list">
+              {ignoredActive.map((id) => (
+                <span key={id} className="tracker-badge-wrap tracker-badge-wrap--ignored">
+                  <TrackerBadge trackerId={id} trackers={trackers} />
+                  <button
+                    type="button"
+                    className="tracker-badge-restore"
+                    title="Volver a contar"
+                    onClick={() => toggleTrackerIgnored(id)}
+                  >
+                    +
+                  </button>
+                </span>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
-}
-
-function isUrl(text: string): boolean {
-  try {
-    new URL(text)
-    return true
-  } catch {
-    return false
-  }
 }

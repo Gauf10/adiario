@@ -5,12 +5,16 @@ interface SidebarProps {
   onLogout: () => void
   userName: string | null
   userPhoto: string | null
+  open: boolean
 }
 
 const navItems = [
-  { id: 'diary', label: 'Escribir', icon: '✍️' },
+  { id: 'diary', label: 'Hoy', icon: '✍️' },
+  { id: 'search', label: 'Buscar', icon: '🔍' },
+  { id: 'links', label: 'Enlaces', icon: '🔗' },
+  { id: 'gallery', label: 'Fotos', icon: '📷' },
   { id: 'calendar', label: 'Calendario', icon: '📅' },
-  { id: 'trackers', label: 'Trackers', icon: '📊' },
+  { id: 'trackers', label: 'Hábitos', icon: '📊' },
   { id: 'archive', label: 'Archivo', icon: '📦' },
   { id: 'settings', label: 'Configuración', icon: '⚙️' },
 ]
@@ -22,17 +26,13 @@ export default function Sidebar({
   onLogout,
   userName,
   userPhoto,
+  open,
 }: SidebarProps) {
   return (
-    <div className="sidebar">
+    <div className={`sidebar${open ? ' open' : ''}`}>
       <div className="sidebar-header">
         <div className="sidebar-logo">
-          <svg width="28" height="28" viewBox="0 0 100 100" fill="none">
-            <rect width="100" height="100" rx="20" fill="#e94560" />
-            <path d="M25 30h50v40H25z" fill="none" stroke="#fff" strokeWidth="4" rx="2" />
-            <line x1="35" y1="45" x2="65" y2="45" stroke="#fff" strokeWidth="2.5" />
-            <line x1="35" y1="55" x2="55" y2="55" stroke="#fff" strokeWidth="2.5" />
-          </svg>
+          <img src="/adiario.png" alt="A diario" className="sidebar-logo-img" />
           <span className="sidebar-title">A diario</span>
         </div>
         <button className="sidebar-close" onClick={onClose}>

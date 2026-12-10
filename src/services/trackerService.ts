@@ -1,7 +1,8 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 import { defaultTrackers } from '../defaultTrackers'
-import type { Tracker } from '../types/tracker'
+import type { Tracker, ReflectionPrompt } from '../types/tracker'
+import { defaultReflectionPrompts } from '../types/tracker'
 
 function trackersRef(uid: string) {
   return doc(db, 'users', uid, 'settings', 'trackers')
@@ -10,18 +11,102 @@ function trackersRef(uid: string) {
 export async function getTrackers(uid: string): Promise<Tracker[]> {
   const snap = await getDoc(trackersRef(uid))
   if (!snap.exists()) {
-    await setDoc(trackersRef(uid), { list: defaultTrackers })
+    await setDoc(trackersRef(uid), { list: defaultTrackers, ecosEnabled: true })
     return defaultTrackers
   }
-  const data = snap.data() as { list: Tracker[] }
-  return data.list
+  const data = snap.data() as { list?: Tracker[] }
+  let list = Array.isArray(data.list) && data.list.length > 0 ? data.list : defaultTrackers
+
+  // Incorporar el tracker Titán a listas existentes (una sola vez; no resucita borrados)
+  const titan = defaultTrackers.find((t) => t.id === 'titan')
+  if (titan && !list.some((t) => t.id === 'titan')) {
+    list = [...list, titan]
+    await setDoc(trackersRef(uid), { ...data, list })
+  }
+  return list
 }
 
 export async function saveTrackers(
   uid: string,
   trackers: Tracker[]
 ): Promise<void> {
-  await setDoc(trackersRef(uid), { list: trackers })
+  const snap = await getDoc(trackersRef(uid))
+  const existing = snap.exists() ? snap.data() : {}
+  await setDoc(trackersRef(uid), { ...existing, list: trackers })
+}
+
+export async function getEcosEnabled(uid: string): Promise<boolean> {
+  const snap = await getDoc(trackersRef(uid))
+  if (!snap.exists()) return true
+  const data = snap.data() as { ecosEnabled?: boolean }
+  return data.ecosEnabled !== false
+}
+
+export async function setEcosEnabled(uid: string, enabled: boolean): Promise<void> {
+  const snap = await getDoc(trackersRef(uid))
+  const existing = snap.exists() ? snap.data() : { list: defaultTrackers }
+  await setDoc(trackersRef(uid), { ...existing, ecosEnabled: enabled })
+}
+
+export async function getReflectionPrompts(uid: string): Promise<ReflectionPrompt[]> {
+  const snap = await getDoc(trackersRef(uid))
+  if (!snap.exists()) return defaultReflectionPrompts
+  const data = snap.data() as { reflectionPrompts?: ReflectionPrompt[] }
+  let prompts = data.reflectionPrompts || defaultReflectionPrompts
+  let changed = false
+  prompts = prompts.map((p) => {
+    if (p.id === 'learned' && p.label === 'Aprendí') {
+      changed = true
+      return { ...p, label: 'Aprendo' }
+    }
+    return p
+  })
+  if (changed) {
+    const existing = snap.data()
+    await setDoc(trackersRef(uid), { ...existing, reflectionPrompts: prompts })
+  }
+  return prompts
+}
+
+export async function saveReflectionPrompts(
+  uid: string,
+  prompts: ReflectionPrompt[]
+): Promise<void> {
+  const snap = await getDoc(trackersRef(uid))
+  const existing = snap.exists() ? snap.data() : { list: defaultTrackers }
+  await setDoc(trackersRef(uid), { ...existing, reflectionPrompts: prompts })
+}
+
+export const defaultDrinkKeywords = [
+  'agua', 'café', 'cafe', 'te', 'té', 'mate', 'jugo', 'gaseosa', 'leche',
+  'cerveza', 'vino', 'infusión', 'infusion', 'soda', 'bebida', 'licuado',
+  'batido', 'smoothie', 'limonada', 'yogur', 'cola', 'cocacola', 'cerveza',
+]
+
+export async function getDrinkKeywords(uid: string): Promise<string[]> {
+  const snap = await getDoc(trackersRef(uid))
+  if (!snap.exists()) return defaultDrinkKeywords
+  const data = snap.data() as { drinkKeywords?: string[] }
+  return data.drinkKeywords || defaultDrinkKeywords
+}
+
+export async function setDrinkKeywords(uid: string, keywords: string[]): Promise<void> {
+  const snap = await getDoc(trackersRef(uid))
+  const existing = snap.exists() ? snap.data() : { list: defaultTrackers }
+  await setDoc(trackersRef(uid), { ...existing, drinkKeywords: keywords })
+}
+
+export async function getExtraStopWords(uid: string): Promise<string[]> {
+  const snap = await getDoc(trackersRef(uid))
+  if (!snap.exists()) return []
+  const data = snap.data() as { extraStopWords?: string[] }
+  return data.extraStopWords || []
+}
+
+export async function setExtraStopWords(uid: string, words: string[]): Promise<void> {
+  const snap = await getDoc(trackersRef(uid))
+  const existing = snap.exists() ? snap.data() : { list: defaultTrackers }
+  await setDoc(trackersRef(uid), { ...existing, extraStopWords: words })
 }
 
 export function matchTrackers(
@@ -33,8 +118,10 @@ export function matchTrackers(
   for (const t of trackers) {
     if (!t.enabled || t.special === 'diary') continue
     for (const w of t.words) {
+      if (!w) continue
       const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) {
+      const pattern = `(^|[^a-záéíóúñ])${escaped}([^a-záéíóúñ]|$)`
+      if (new RegExp(pattern, 'i').test(lower)) {
         if (!matched.includes(t.id)) matched.push(t.id)
         break
       }

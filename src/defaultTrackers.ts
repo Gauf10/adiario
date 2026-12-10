@@ -93,4 +93,18 @@ export const defaultTrackers: Tracker[] = [
     words: ['plaza', 'parque', 'bosque', 'río', 'rio', 'montaña', 'montana', 'playa', 'caminata', 'senderismo', 'hoja', 'pluma', 'animal', 'ave'],
     enabled: true,
   },
+  {
+    id: 'cooking',
+    name: 'Cociné',
+    icon: '👨‍🍳',
+    words: ['cociné', 'cocine', 'cocinar', 'cocina', 'cocinando', 'preparé', 'prepare', 'receta', 'plato', 'guiso', 'salsa', 'horno', 'sartén', 'sarten', 'ollas'],
+    enabled: true,
+  },
+  {
+    id: 'titan',
+    name: 'Titán',
+    icon: '🐕',
+    words: ['titán', 'titan', 'perro', 'perrito', 'mascota', 'paseo', 'paseé', 'pasee', 'paseando', 'cachorro', 'ladró', 'ladro', 'juego con titán', 'jugué con titán'],
+    enabled: true,
+  },
 ]

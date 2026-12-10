@@ -15,7 +15,7 @@
 - **Base de datos:** Firestore
 - **Archivos:** Firebase Storage (fotos)
 - **PWA:** vite-plugin-pwa con Service Worker
-- **Despliegue:** Vercel
+- **Hosting:** Firebase Hosting
 
 ## Requisitos
 
@@ -65,11 +65,39 @@ Antes del primer uso, aplicar las reglas de seguridad desde la consola de Fireba
 
 Ambos archivos están en la raíz del proyecto.
 
-## Despliegue en Vercel
+## Despliegue en Firebase Hosting
 
-1. Conectar el repositorio a Vercel
-2. Configurar las variables de entorno (`VITE_FIREBASE_*`)
-3. El archivo `vercel.json` ya está configurado
+1. Instalar Firebase CLI globalmente:
+
+```bash
+npm install -g firebase-tools
+```
+
+2. Iniciar sesión:
+
+```bash
+firebase login
+```
+
+3. Asociar el proyecto (solo la primera vez):
+
+```bash
+firebase use --add
+```
+
+Seleccionar `adiario` de la lista.
+
+4. Build y deploy:
+
+```bash
+npm run deploy
+```
+
+Tu app queda disponible en:
+- `https://adiario.web.app`
+- `https://adiario.firebaseapp.com`
+
+**Nota:** Las variables de entorno (`VITE_FIREBASE_*`) deben estar en el archivo `.env` local. Firebase Hosting las incluye automáticamente en el build.
 
 ## Uso
 

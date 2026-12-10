@@ -57,23 +57,22 @@ export default function TrackerConfigItem({
         placeholder="Nombre del tracker"
       />
 
-      <div className="tracker-config-words">
-        <label className="tracker-config-label">Palabras clave:</label>
-        <textarea
-          className="tracker-config-textarea"
-          value={tracker.words.join('\n')}
-          onChange={(e) =>
-            onUpdate({
-              words: e.target.value
-                .split('\n')
-                .map((w) => w.trim().toLowerCase())
-                .filter(Boolean),
-            })
-          }
-          placeholder="Una palabra por línea"
-          rows={4}
-        />
-      </div>
+        <div className="tracker-config-words">
+          <label className="tracker-config-label">Palabras clave:</label>
+          <textarea
+            className="tracker-config-textarea"
+            value={tracker.words.join('\n')}
+            onChange={(e) =>
+              onUpdate({
+                words: e.target.value
+                  .split('\n')
+                  .map((w) => w.trim().toLowerCase()),
+              })
+            }
+            placeholder="Una palabra por línea"
+            rows={6}
+          />
+        </div>
 
       <button className="btn btn-danger btn-sm" onClick={onDelete}>
         Eliminar tracker

@@ -1,9 +1,11 @@
 export function today(): string {
-  return new Date().toISOString().slice(0, 10)
+  const d = new Date()
+  const year = d.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+  return year.slice(0, 10)
 }
 
 export function todayMonth(): string {
-  return new Date().toISOString().slice(0, 7)
+  return today().slice(0, 7)
 }
 
 export function dateToMonth(date: string): string {

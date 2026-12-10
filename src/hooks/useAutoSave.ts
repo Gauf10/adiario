@@ -2,13 +2,19 @@ import { useRef, useCallback, useEffect, useState } from 'react'
 import type { SaveStatus } from '../types/journal'
 
 interface AutoSaveOptions {
-  save: () => Promise<void>
+  save: () => Promise<boolean>
   delay?: number
 }
 
 export function useAutoSave({ save, delay = 2000 }: AutoSaveOptions) {
   const timerRef = useRef<ReturnType<typeof setTimeout>>()
   const [status, setStatus] = useState<SaveStatus>('saved')
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+
+  const markSaved = useCallback((ok: boolean) => {
+    setStatus(ok ? 'saved' : 'saved-local')
+    setLastSavedAt(Date.now())
+  }, [])
 
   const triggerSave = useCallback(() => {
     setStatus('unsaved')
@@ -16,24 +22,24 @@ export function useAutoSave({ save, delay = 2000 }: AutoSaveOptions) {
     timerRef.current = setTimeout(async () => {
       setStatus('saving')
       try {
-        await save()
-        setStatus('saved')
+        const ok = await save()
+        markSaved(ok)
       } catch {
         setStatus('error')
       }
     }, delay)
-  }, [save, delay])
+  }, [save, delay, markSaved])
 
   const forceSave = useCallback(async () => {
     if (timerRef.current) clearTimeout(timerRef.current)
     setStatus('saving')
     try {
-      await save()
-      setStatus('saved')
+      const ok = await save()
+      markSaved(ok)
     } catch {
       setStatus('error')
     }
-  }, [save])
+  }, [save, markSaved])
 
   useEffect(() => {
     const handleBeforeUnload = () => {
@@ -53,5 +59,5 @@ export function useAutoSave({ save, delay = 2000 }: AutoSaveOptions) {
     return () => document.removeEventListener('visibilitychange', handleVisibility)
   }, [])
 
-  return { status, triggerSave, forceSave }
+  return { status, lastSavedAt, triggerSave, forceSave }
 }

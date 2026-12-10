@@ -2,25 +2,36 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Solo usuarios autenticados
+    // El usuario es dueño de su nodo si coincide su UID (datos viejos)
+    // o su email normalizado (clave actual de la app)
+    function isOwner(userId) {
+      return request.auth != null && (
+        request.auth.uid == userId ||
+        (request.auth.token.email is string &&
+          request.auth.token.email.lower() == userId.lower())
+      );
+    }
+
     match /users/{userId} {
-      // Cada usuario solo puede acceder a sus propios datos
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
 
       match /journal/{document} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /trackers/{document} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /settings/{document} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
+      }
+
+      match /metrics/{document} {
+        allow read, write: if isOwner(userId);
       }
     }
 
-    // Denegar cualquier otro acceso
     match /{document=**} {
       allow read, write: if false;
     }

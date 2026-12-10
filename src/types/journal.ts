@@ -11,6 +11,13 @@ export interface JournalEntry {
   ecosLinks: EcosLink[]
   createdAt: string
   updatedAt: string
+  meals?: {
+    breakfast?: string
+    lunch?: string
+    dinner?: string
+    merienda?: string
+  }
+  ignoredTrackers?: string[]
 }
 
 export interface DayEntries {
@@ -21,7 +28,7 @@ export interface MonthData {
   [monthNum: string]: DayEntries
 }
 
-export type SaveStatus = 'saved' | 'saving' | 'error' | 'unsaved'
+export type SaveStatus = 'saved' | 'saved-local' | 'saving' | 'error' | 'unsaved'
 
 export const ECOS_LINK_TYPES = [
   { value: 'book', label: 'Libro', icon: '📖' },
