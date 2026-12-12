@@ -27,7 +27,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
         globIgnores: ['**/adiario.png'],
         maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
       },
@@ -35,5 +35,20 @@ export default defineConfig({
   ],
   resolve: {
     alias: { '@': resolve(__dirname, 'src') },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        // Librerías en bloques propios: al actualizar la app el teléfono
+        // solo vuelve a bajar el código propio, no Firebase ni el editor.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('firebase')) return 'firebase';
+          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor';
+          if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'react';
+          return 'vendor';
+        },
+      },
+    },
   },
 });

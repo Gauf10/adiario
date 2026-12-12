@@ -32,7 +32,7 @@ export default function Sidebar({
     <div className={`sidebar${open ? ' open' : ''}`}>
       <div className="sidebar-header">
         <div className="sidebar-logo">
-          <img src="/adiario.png" alt="A diario" className="sidebar-logo-img" />
+          <img src="/adiario-splash.webp" alt="A diario" className="sidebar-logo-img" />
           <span className="sidebar-title">A diario</span>
         </div>
         <button className="sidebar-close" onClick={onClose}>

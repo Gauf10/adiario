@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import type { User } from 'firebase/auth'
 import { useAuth } from './hooks/useAuth'
 import { useJournal } from './hooks/useJournal'
@@ -8,16 +8,17 @@ import LoginScreen from './components/auth/LoginScreen'
 import Sidebar from './components/layout/Sidebar'
 import DayView from './components/journal/DayView'
 import Calendar from './components/journal/Calendar'
-import SettingsPage from './components/settings/SettingsPage'
-import ArchivePage from './components/settings/ArchivePage'
-import TrackersPage from './components/trackers/TrackersPage'
-import LinksPage from './components/journal/LinksPage'
-import GalleryPage from './components/gallery/GalleryPage'
-import SearchPage from './components/search/SearchPage'
+const SettingsPage = lazy(() => import('./components/settings/SettingsPage'))
+const ArchivePage = lazy(() => import('./components/settings/ArchivePage'))
+const TrackersPage = lazy(() => import('./components/trackers/TrackersPage'))
+const LinksPage = lazy(() => import('./components/journal/LinksPage'))
+const GalleryPage = lazy(() => import('./components/gallery/GalleryPage'))
+const SearchPage = lazy(() => import('./components/search/SearchPage'))
 import SaveIndicator from './components/common/SaveIndicator'
 import { today, dateToMonth } from './utils/date'
 import { getMonthEntry } from './services/journalService'
-import { saveDraft, getDraft, clearExpiredDrafts } from './services/draftService'
+import { saveDraft, getDraft, clearExpiredDrafts, clearDraftIfNotNewer } from './services/draftService'
+import { shouldUseDraft } from './utils/draftPick'
 import { userKey } from './lib/auth'
 import { replaceAnchor, removeImage, replaceImageSrc, storagePathFromUrl } from './lib/htmlEdit'
 import { uploadPhoto, deletePhoto } from './lib/storage'
@@ -57,8 +58,11 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
 
   const recordSave = useCallback(
     async (date: string, entry: JournalEntry): Promise<boolean> => {
+      const startedAt = Date.now()
       const ok = await saveEntry(date, entry)
       const now = Date.now()
+      // Llegó al servidor: el borrador local (si no es más nuevo) ya no hace falta
+      if (ok) clearDraftIfNotNewer(date, startedAt).catch(() => {})
       setSaveTimes((prev) => {
         const cur = prev[date] || {}
         return {
@@ -189,11 +193,26 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
       setMeals(e?.meals || {})
     }
     const draft = await getDraft(date)
-    if (draft && draft.content && !dirtyRef.current) {
+    if (draft && shouldUseDraft(e, draft) && !dirtyRef.current) {
+      // Borrador local más nuevo que el servidor (no se llegó a subir):
+      // se muestra y se vuelve a subir.
       contentRef.current = draft.content
       setMeals(draft.meals)
+      const restored: JournalEntry = {
+        date,
+        content: draft.content,
+        photos: e?.photos || [],
+        ecosLinks: e?.ecosLinks || [],
+        createdAt: e?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        meals: draft.meals && (draft.meals.breakfast || draft.meals.lunch || draft.meals.dinner || draft.meals.merienda) ? draft.meals : (e?.meals || {}),
+        ignoredTrackers: e?.ignoredTrackers || [],
+      }
+      setVerifiedEntry(restored)
+      // Subirlo ya, con la fecha explícita (no depende del día seleccionado)
+      recordSave(date, restored)
     }
-  }, [getEntry, user])
+  }, [getEntry, user, recordSave])
 
   const handleDateChange = useCallback(
     (delta: number) => {
@@ -491,6 +510,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
         </header>
 
         <div className={`page-content${currentPage === 'trackers' ? ' page-content--wide' : ''}`}>
+          <Suspense fallback={<div className="page-loading">Cargando…</div>}>
           {currentPage === 'diary' && (
             <DayView
               selectedDate={selectedDate}
@@ -565,6 +585,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
               onExtraStopWordsUpdate={updateExtraStopWords}
             />
           )}
+          </Suspense>
         </div>
       </div>
     </div>

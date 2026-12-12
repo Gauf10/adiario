@@ -1,7 +1,9 @@
 import { get, set, del, keys } from 'idb-keyval'
 
 const DRAFT_PREFIX = 'adiario_draft_'
-const DRAFT_TTL = 48 * 60 * 60 * 1000
+// Los borradores se borran apenas el guardado llega al servidor, así que los
+// que quedan son cambios todavía no subidos: se conservan 30 días.
+const DRAFT_TTL = 30 * 24 * 60 * 60 * 1000
 
 interface DraftData {
   content: string
@@ -25,6 +27,12 @@ export async function getDraft(date: string): Promise<DraftData | null> {
 
 export async function clearDraft(date: string): Promise<void> {
   await del(DRAFT_PREFIX + date)
+}
+
+/** Borra el borrador solo si no es más nuevo que `savedAt` (lo que ya llegó al servidor). */
+export async function clearDraftIfNotNewer(date: string, savedAt: number): Promise<void> {
+  const draft = await get<DraftData>(DRAFT_PREFIX + date)
+  if (draft && draft.timestamp <= savedAt) await del(DRAFT_PREFIX + date)
 }
 
 export async function clearExpiredDrafts(): Promise<void> {

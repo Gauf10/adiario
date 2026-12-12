@@ -27,9 +27,11 @@ export function useAuth() {
       setUser(u)
       setBlocked(false)
       if (u) {
-        migrateUserData(u).catch(() => {
-          // La migración es best-effort: si falla, se reintenta en el próximo inicio
-        }).finally(() => setLoading(false))
+        // La migración es best-effort y nunca retiene la pantalla de inicio más de 4 s
+        Promise.race([
+          migrateUserData(u).catch(() => {}),
+          new Promise((r) => setTimeout(r, 4000)),
+        ]).finally(() => setLoading(false))
       } else {
         setLoading(false)
       }

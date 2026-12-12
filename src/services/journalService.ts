@@ -1,13 +1,17 @@
 import {
   doc,
   getDoc,
+  getDocFromCache,
   setDoc,
+  updateDoc,
+  FieldPath,
   collection,
   getDocs,
 } from 'firebase/firestore'
 import { getAuth } from 'firebase/auth'
 import { db, authReady } from '../lib/firebase'
-import type { JournalEntry, MonthData, DayEntries } from '../types/journal'
+import type { JournalEntry, MonthData } from '../types/journal'
+import { stripUndefined } from '../utils/draftPick'
 
 function journalRef(uid: string, year: string, month: string) {
   return doc(db, 'users', uid, 'journal', `${year}-${month}.json`)
@@ -17,6 +21,20 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+class TimeoutError extends Error {
+  code = 'timeout'
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new TimeoutError(`timeout ${ms}ms`)), ms)
+    p.then(
+      (v) => { clearTimeout(t); resolve(v) },
+      (e) => { clearTimeout(t); reject(e) }
+    )
+  })
+}
+
 async function retry<T>(fn: () => Promise<T>, attempts = 3, delay = 1000): Promise<T> {
   for (let i = 0; i < attempts; i++) {
     try {
@@ -24,7 +42,7 @@ async function retry<T>(fn: () => Promise<T>, attempts = 3, delay = 1000): Promi
     } catch (err) {
       if (i === attempts - 1) throw err
       const code = (err as { code?: string })?.code || ''
-      if (code === 'permission-denied' || code === 'unavailable') {
+      if (code === 'permission-denied' || code === 'unauthenticated') {
         // Posible race de auth: forzar refresco del token antes de reintentar
         const a = getAuth()
         if (a.currentUser) {
@@ -41,18 +59,55 @@ async function retry<T>(fn: () => Promise<T>, attempts = 3, delay = 1000): Promi
   throw new Error('retry failed')
 }
 
+// Lecturas del mismo mes en curso se comparten (al abrir se pedía 3 veces el mismo doc).
+const inflight = new Map<string, Promise<MonthData | null>>()
+
+const SERVER_READ_TIMEOUT = 8000
+
+/**
+ * Lee un mes. Intenta el servidor con tiempo límite; si la red está lenta o
+ * caída, devuelve la copia local de Firestore en vez de quedarse esperando.
+ */
 export async function getMonthEntry(
   uid: string,
   year: string,
   month: string
 ): Promise<MonthData | null> {
-  await authReady
-  return retry(async () => {
-    const snap = await getDoc(journalRef(uid, year, month))
-    return snap.exists() ? (snap.data() as MonthData) : null
-  })
+  const k = `${uid}/${year}-${month}`
+  const existing = inflight.get(k)
+  if (existing) return existing
+  const p = (async () => {
+    await authReady
+    const ref = journalRef(uid, year, month)
+    try {
+      return await retry(async () => {
+        const snap = await withTimeout(getDoc(ref), SERVER_READ_TIMEOUT)
+        return snap.exists() ? (snap.data() as MonthData) : null
+      }, 2)
+    } catch (err) {
+      try {
+        const snap = await getDocFromCache(ref)
+        return snap.exists() ? (snap.data() as MonthData) : null
+      } catch {
+        throw err
+      }
+    }
+  })()
+  inflight.set(k, p)
+  try {
+    return await p
+  } finally {
+    inflight.delete(k)
+  }
 }
 
+const WRITE_TIMEOUT = 12000
+
+/**
+ * Guarda un solo día. Reemplaza únicamente ese día dentro del documento del
+ * mes (no baja ni reescribe el mes entero), así dos dispositivos no se pisan
+ * días distintos y el guardado es mucho más liviano.
+ */
 export async function saveDayEntry(
   uid: string,
   date: string,
@@ -62,15 +117,16 @@ export async function saveDayEntry(
   const [y, m] = date.split('-')
   const monthNum = String(Number(m))
   const ref = journalRef(uid, y, m)
+  const clean = stripUndefined(entry)
   await retry(async () => {
-    const existing = await getMonthEntry(uid, y, m)
-    await setDoc(ref, {
-      ...(existing || {}),
-      [monthNum]: {
-        ...(existing?.[monthNum] || {}),
-        [date]: entry,
-      },
-    })
+    try {
+      await withTimeout(updateDoc(ref, new FieldPath(monthNum, date), clean), WRITE_TIMEOUT)
+    } catch (err) {
+      const code = (err as { code?: string })?.code || ''
+      if (code !== 'not-found') throw err
+      // Primer día del mes: el documento todavía no existe
+      await withTimeout(setDoc(ref, { [monthNum]: { [date]: clean } }, { merge: true }), WRITE_TIMEOUT)
+    }
   })
 }
 
@@ -119,14 +175,3 @@ export async function importData(
   }
 }
 
-function stripUndefined(obj: unknown): unknown {
-  if (Array.isArray(obj)) return obj.map(stripUndefined)
-  if (obj && typeof obj === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(obj)) {
-      if (v !== undefined) out[k] = stripUndefined(v)
-    }
-    return out
-  }
-  return obj
-}

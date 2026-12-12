@@ -2231,6 +2231,7 @@ body {
     left: 0;
     z-index: 10000;
     height: 100vh;
+    height: 100dvh;
     box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5);
   }
 
@@ -2641,4 +2642,23 @@ body {
 input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.page-loading {
+  padding: 32px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* ── Indicador de guardado: estados bien distinguibles ── */
+.save-indicator.save-saving { color: var(--text-muted); }
+.save-indicator.save-saved { color: var(--accent); }
+.save-indicator.save-local {
+  color: var(--warning);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.save-indicator.save-error {
+  color: var(--error);
+  border: 1px solid rgba(239, 68, 68, 0.35);
 }
