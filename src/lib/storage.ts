@@ -8,10 +8,15 @@ export async function uploadPhoto(
   index: number
 ): Promise<string> {
   let toUpload = file
-  try {
-    toUpload = await compressImage(file)
-  } catch (err) {
-    console.warn('Compress failed, uploading original:', err)
+  // Las fotos que vienen del recorte ya son JPEG de 1920 px: no se vuelven a
+  // comprimir (era el paso que más demoraba en el celular).
+  const alreadySmall = file.type === 'image/jpeg' && file.size <= 1.5 * 1024 * 1024
+  if (!alreadySmall) {
+    try {
+      toUpload = await compressImage(file)
+    } catch (err) {
+      console.warn('Compress failed, uploading original:', err)
+    }
   }
   const path = photoPath(date, index)
   const storageRef = ref(storage, path)

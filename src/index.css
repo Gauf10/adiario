@@ -2662,3 +2662,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   color: var(--error);
   border: 1px solid rgba(239, 68, 68, 0.35);
 }
+
+.cropper-preparing {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.cropper-hint {
+  margin: -8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}

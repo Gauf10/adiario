@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import ReactCrop, { type Crop, type PercentCrop, convertToPixelCrop } from 'react-image-crop'
+import ReactCrop, { type PercentCrop, convertToPixelCrop } from 'react-image-crop'
 import 'react-image-crop/dist/ReactCrop.css'
+import { normalizeImage, type NormalizedImage } from '../../utils/normalizeImage'
 
 interface PhotoCropperProps {
   file: File
@@ -8,130 +9,127 @@ interface PhotoCropperProps {
   onCancel: () => void
 }
 
-function centerDefaultCrop(): PercentCrop {
-  // Todos los valores en % centrados: sin centerCrop para no mezclar unidades
-  // (centerCrop devuelve x/y en px con width/height en %, lo que rompe
-  // convertToPixelCrop).
-  return { unit: '%', x: 5, y: 5, width: 90, height: 90 }
+// Por defecto: la imagen entera.
+const FULL: PercentCrop = { unit: '%', x: 0, y: 0, width: 100, height: 100 }
+
+function isFull(c: PercentCrop | undefined): boolean {
+  if (!c) return true
+  return c.x <= 0.5 && c.y <= 0.5 && c.width >= 99.5 && c.height >= 99.5
 }
 
 export default function PhotoCropper({ file, onConfirm, onCancel }: PhotoCropperProps) {
-  const [crop, setCrop] = useState<PercentCrop>()
-  const cropRef = useRef<PercentCrop | undefined>(undefined)
-  const wrapRef = useRef<HTMLDivElement>(null)
+  const [crop, setCrop] = useState<PercentCrop>(FULL)
+  const cropRef = useRef<PercentCrop>(FULL)
   const [rotation, setRotation] = useState(0)
   const [flipH, setFlipH] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
-  // La URL del blob se crea UNA sola vez (lazy initializer). Antes se creaba en
-  // cada render y se revocaba la anterior, lo que recargaba el <img> en un bucle
-  // infinito y dejaba naturalWidth en 0 al confirmar -> la foto salía de 1x1 px.
-  const [src] = useState(() => URL.createObjectURL(file))
+  const [prepared, setPrepared] = useState<NormalizedImage | null>(null)
+  const [src, setSrc] = useState<string | null>(null)
+  const imgRef = useRef<HTMLImageElement>(null)
 
+  // Cerrar el teclado: el editor queda con el foco al elegir la foto.
+  // Al volver de la galería el navegador le devuelve el foco al editor, así que
+  // mientras el recorte está abierto se lo saca cada vez que vuelve.
+  const modalRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    return () => URL.revokeObjectURL(src)
-  }, [src])
-
-  const onImageLoad = useCallback(() => {
-    const c = centerDefaultCrop()
-    cropRef.current = c
-    setCrop(c)
-    setError(false)
+    const blurOutside = () => {
+      const el = document.activeElement as HTMLElement | null
+      if (el && el !== document.body && !modalRef.current?.contains(el)) el.blur?.()
+    }
+    blurOutside()
+    const t = setTimeout(blurOutside, 300)
+    const deferred = () => setTimeout(blurOutside, 0)
+    document.addEventListener('focusin', deferred)
+    window.addEventListener('focus', deferred)
+    return () => {
+      clearTimeout(t)
+      document.removeEventListener('focusin', deferred)
+      window.removeEventListener('focus', deferred)
+    }
   }, [])
 
-  const onImageError = useCallback(() => {
-    setError(true)
-  }, [])
+  // Preparar la foto una sola vez (derecha, 1920 px, JPEG).
+  useEffect(() => {
+    let cancelled = false
+    let url: string | null = null
+    normalizeImage(file)
+      .then((n) => {
+        if (cancelled) return
+        url = URL.createObjectURL(n.blob)
+        setPrepared(n)
+        setSrc(url)
+      })
+      .catch((err) => {
+        console.error('PhotoCropper normalize error:', err)
+        if (!cancelled) setError(true)
+      })
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [file])
 
   const handleConfirm = useCallback(async () => {
-    // Leer del ref en vez de state: el ref siempre tiene el último valor del
-    // crop aunque React haya batched el setState del último onChange.
-    const currentCrop = cropRef.current || crop
-    if (!currentCrop) return
+    if (!prepared) return
+    const c = cropRef.current
+    // Imagen entera sin girar: se sube tal cual quedó preparada (instantáneo).
+    if (isFull(c) && rotation === 0 && !flipH) {
+      onConfirm(prepared.blob)
+      return
+    }
     setLoading(true)
     setError(false)
     try {
-      // Se dibuja desde el MISMO <img> que se muestra en pantalla. El crop de
-      // react-image-crop está en % de esa imagen; si se decodificaba el archivo
-      // aparte (createImageBitmap), la orientación EXIF podía no coincidir y el
-      // % se aplicaba sobre otro rectángulo (recorte de más o de menos).
-      const imgEl = wrapRef.current?.querySelector('img')
-      if (!imgEl || !imgEl.complete || !imgEl.naturalWidth || !imgEl.naturalHeight) {
-        throw new Error('La imagen no cargó correctamente')
-      }
+      const imgEl = imgRef.current
+      if (!imgEl || !imgEl.naturalWidth) throw new Error('La imagen no cargó')
+      // Misma imagen que se ve en pantalla: el % siempre coincide.
       const natW = imgEl.naturalWidth
       const natH = imgEl.naturalHeight
-
-      const pixelCrop = convertToPixelCrop(currentCrop, natW, natH)
-      if (!pixelCrop || pixelCrop.width < 1 || pixelCrop.height < 1) {
-        throw new Error('No se pudo calcular el recorte')
-      }
-
-      const sX = Math.max(0, Math.min(Math.round(pixelCrop.x), natW - 1))
-      const sY = Math.max(0, Math.min(Math.round(pixelCrop.y), natH - 1))
-      const sW = Math.max(1, Math.min(Math.round(pixelCrop.width), natW - sX))
-      const sH = Math.max(1, Math.min(Math.round(pixelCrop.height), natH - sY))
+      const pc = isFull(c) ? { x: 0, y: 0, width: natW, height: natH } : convertToPixelCrop(c, natW, natH)
+      const sX = Math.max(0, Math.min(Math.round(pc.x), natW - 1))
+      const sY = Math.max(0, Math.min(Math.round(pc.y), natH - 1))
+      const sW = Math.max(1, Math.min(Math.round(pc.width), natW - sX))
+      const sH = Math.max(1, Math.min(Math.round(pc.height), natH - sY))
 
       const swapped = rotation === 90 || rotation === 270
-      let outW = swapped ? sH : sW
-      let outH = swapped ? sW : sH
-      const MAX = 1920
-      if (outW > MAX || outH > MAX) {
-        const ratio = Math.min(MAX / outW, MAX / outH)
-        outW = Math.max(1, Math.round(outW * ratio))
-        outH = Math.max(1, Math.round(outH * ratio))
-      }
-
+      const outW = swapped ? sH : sW
+      const outH = swapped ? sW : sH
       const canvas = document.createElement('canvas')
       canvas.width = outW
       canvas.height = outH
       const ctx = canvas.getContext('2d')
       if (!ctx) throw new Error('No se pudo crear el canvas')
-
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, outW, outH)
-
-      ctx.imageSmoothingEnabled = true
-      ctx.save()
       ctx.translate(outW / 2, outH / 2)
       ctx.rotate((rotation * Math.PI) / 180)
       if (flipH) ctx.scale(-1, 1)
       ctx.drawImage(imgEl, sX, sY, sW, sH, -sW / 2, -sH / 2, sW, sH)
-      ctx.restore()
-
-      const blob = await new Promise<Blob | null>((resolve) => {
-        try {
-          canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85)
-        } catch {
-          resolve(null)
-        }
-      })
-
-      if (blob) {
-        onConfirm(blob)
-      } else {
-        onConfirm(file)
-      }
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85))
+      onConfirm(blob || prepared.blob)
     } catch (err) {
       console.error('PhotoCropper error:', err)
       setError(true)
     } finally {
       setLoading(false)
     }
-  }, [rotation, flipH, onConfirm, file])
+  }, [prepared, rotation, flipH, onConfirm])
 
   return (
     <div className="cropper-overlay">
-      <div className="cropper-modal">
-        <h3 className="cropper-title">Recortar foto</h3>
-        <div className="cropper-image-wrap" ref={wrapRef}>
+      <div className="cropper-modal" ref={modalRef}>
+        <h3 className="cropper-title">Foto</h3>
+        <div className="cropper-image-wrap">
           {error ? (
             <div className="cropper-error-wrap">
-              <p className="cropper-error">No se pudo cargar la imagen.</p>
+              <p className="cropper-error">No se pudo procesar la imagen.</p>
               <button className="btn btn-primary" onClick={() => onConfirm(file)} disabled={loading}>
                 Subir sin recortar
               </button>
             </div>
+          ) : !src ? (
+            <div className="cropper-preparing">Preparando foto…</div>
           ) : (
             <ReactCrop
               crop={crop}
@@ -143,10 +141,15 @@ export default function PhotoCropper({ file, onConfirm, onCancel }: PhotoCropper
                 cropRef.current = percentageCrop
               }}
             >
-              <img src={src} onLoad={onImageLoad} onError={onImageError} alt="Recortar" />
+              <img
+                ref={imgRef}
+                src={src}
+                alt="Recortar"
+              />
             </ReactCrop>
           )}
         </div>
+        <p className="cropper-hint">Se sube entera. Arrastrá los bordes solo si querés recortar.</p>
         <div className="cropper-tools">
           <button type="button" className="btn btn-icon" onClick={() => setFlipH((f) => !f)} title="Voltear horizontal" data-active={flipH}>
             ↔
@@ -158,11 +161,16 @@ export default function PhotoCropper({ file, onConfirm, onCancel }: PhotoCropper
           <button type="button" className="btn btn-icon" onClick={() => setRotation((r) => (r + 90) % 360)} title="Rotar derecha">
             ↻
           </button>
+          {!isFull(crop) && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { cropRef.current = FULL; setCrop(FULL) }}>
+              Entera
+            </button>
+          )}
         </div>
         <div className="cropper-actions">
           <button className="btn btn-ghost" onClick={onCancel} disabled={loading}>Cancelar</button>
-          <button className="btn btn-primary" onClick={handleConfirm} disabled={!crop || loading || !!error}>
-            {loading ? 'Procesando...' : 'Aceptar'}
+          <button className="btn btn-primary" onClick={handleConfirm} disabled={!prepared || loading || error}>
+            {loading ? 'Procesando…' : 'Aceptar'}
           </button>
         </div>
       </div>
