@@ -2,14 +2,19 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    // Mismo usuario que OWNER_UIDS en src/config.ts
+    function isOwner() {
+      return request.auth != null && request.auth.uid == 'KOQvLygSXOSi31CbOBVpArdwXvJ2';
+    }
+
     // Fotos del diario: solo el dueño puede acceder
     match /photos/{year}/{month}/{fileName} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isOwner();
     }
 
     // Backups: solo el dueño
     match /backups/{fileName} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isOwner();
     }
 
     // Denegar todo lo demás

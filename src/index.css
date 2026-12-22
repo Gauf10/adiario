@@ -697,6 +697,11 @@ body {
   outline: none;
 }
 
+.rich-editor-content .ProseMirror {
+  /* Separa el cursor del borde que aparece al enfocar */
+  padding: 4px 8px;
+}
+
 .rich-editor-content p {
   margin-bottom: 12px;
 }

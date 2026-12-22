@@ -30,31 +30,14 @@
 cd adiario
 ```
 
-2. Copiar el archivo de variables de entorno:
-
-```bash
-cp .env.example .env
-```
-
-3. Completar las credenciales de Firebase en `.env`:
-
-| Variable | Descripción |
-|---|---|
-| `VITE_FIREBASE_API_KEY` | API Key del proyecto Firebase |
-| `VITE_FIREBASE_AUTH_DOMAIN` | `<project>.firebaseapp.com` |
-| `VITE_FIREBASE_PROJECT_ID` | ID del proyecto Firebase |
-| `VITE_FIREBASE_STORAGE_BUCKET` | `<project>.appspot.com` |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Sender ID |
-| `VITE_FIREBASE_APP_ID` | App ID |
-
-4. Instalar dependencias e iniciar:
+2. Instalar dependencias e iniciar:
 
 ```bash
 npm install
 npm run dev
 ```
 
-5. Abrir [http://localhost:5173](http://localhost:5173)
+3. Abrir [http://localhost:5173](http://localhost:5173)
 
 ## Firebase: reglas de seguridad
 
@@ -97,7 +80,7 @@ Tu app queda disponible en:
 - `https://adiario.web.app`
 - `https://adiario.firebaseapp.com`
 
-**Nota:** Las variables de entorno (`VITE_FIREBASE_*`) deben estar en el archivo `.env` local. Firebase Hosting las incluye automáticamente en el build.
+**Nota:** no hace falta ningún `.env`. La configuración de Firebase y el usuario habilitado están en `src/config.ts`; si cambia el usuario, actualizar también `storage.rules`.
 
 ## Uso
 

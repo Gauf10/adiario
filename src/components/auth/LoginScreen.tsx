@@ -1,14 +1,8 @@
 import { useState } from 'react'
 import { loginWithGoogle, loginWithPassword } from '../../lib/auth'
 
-function getAuthorizedEmail(): string {
-  const raw = import.meta.env.VITE_AUTHORIZED_EMAILS as string | undefined
-  if (!raw) return ''
-  return raw.split(',')[0].trim()
-}
-
 export default function LoginScreen() {
-  const [email, setEmail] = useState(getAuthorizedEmail)
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
