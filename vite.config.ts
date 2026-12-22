@@ -1,10 +1,39 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { resolve } from 'path';
 
+const REQUIRED_ENV = [
+  'VITE_FIREBASE_API_KEY',
+  'VITE_FIREBASE_AUTH_DOMAIN',
+  'VITE_FIREBASE_PROJECT_ID',
+  'VITE_FIREBASE_STORAGE_BUCKET',
+  'VITE_FIREBASE_MESSAGING_SENDER_ID',
+  'VITE_FIREBASE_APP_ID',
+  // Sin esta lista la app aceptaría cualquier login.
+  'VITE_AUTHORIZED_EMAILS',
+];
+
+// Sin .env la app compila igual, pero queda trabada en la pantalla de carga.
+function requireEnv(): Plugin {
+  return {
+    name: 'adiario-require-env',
+    apply: 'build',
+    config(_, { mode }) {
+      const env = loadEnv(mode, __dirname, 'VITE_');
+      const missing = REQUIRED_ENV.filter((key) => !env[key]?.trim());
+      if (missing.length > 0) {
+        throw new Error(
+          `Faltan claves en .env: ${missing.join(', ')}. Copiá el .env a la carpeta del proyecto y volvé a compilar.`,
+        );
+      }
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
+    requireEnv(),
     react(),
     VitePWA({
       registerType: 'autoUpdate',
