@@ -129,6 +129,11 @@ users/{uid}/journal/{year}-{month}.json
 - No hay rutas públicas ni datos anónimos
 - El usuario puede exportar toda su información en cualquier momento
 
+## Decisiones
+
+- [docs/ADR.md](docs/ADR.md): decisiones de base, las define el dueño.
+- [docs/DECISIONES.md](docs/DECISIONES.md): decisiones tomadas durante el desarrollo.
+- [AGENTS.md](AGENTS.md): reglas para agentes de IA.
 
 ## Licencia
 
