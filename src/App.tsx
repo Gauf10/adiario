@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react'
 import type { User } from 'firebase/auth'
 import { useAuth } from './hooks/useAuth'
 import { useJournal } from './hooks/useJournal'
@@ -8,12 +8,14 @@ import LoginScreen from './components/auth/LoginScreen'
 import Sidebar from './components/layout/Sidebar'
 import DayView from './components/journal/DayView'
 import Calendar from './components/journal/Calendar'
-const SettingsPage = lazy(() => import('./components/settings/SettingsPage'))
-const ArchivePage = lazy(() => import('./components/settings/ArchivePage'))
-const TrackersPage = lazy(() => import('./components/trackers/TrackersPage'))
-const LinksPage = lazy(() => import('./components/journal/LinksPage'))
-const GalleryPage = lazy(() => import('./components/gallery/GalleryPage'))
-const SearchPage = lazy(() => import('./components/search/SearchPage'))
+const SettingsPage = lazyPage('settings', () => import('./components/settings/SettingsPage'))
+const ArchivePage = lazyPage('archive', () => import('./components/settings/ArchivePage'))
+const TrackersPage = lazyPage('trackers', () => import('./components/trackers/TrackersPage'))
+const LinksPage = lazyPage('links', () => import('./components/journal/LinksPage'))
+const GalleryPage = lazyPage('gallery', () => import('./components/gallery/GalleryPage'))
+const SearchPage = lazyPage('search', () => import('./components/search/SearchPage'))
+import PageErrorBoundary from './components/common/PageErrorBoundary'
+import { lazyPage, takePendingPage } from './lib/lazyPage'
 import SaveIndicator from './components/common/SaveIndicator'
 import { hasMeals } from './utils/markdown'
 import { today, dateToMonth } from './utils/date'
@@ -28,6 +30,9 @@ import type { JournalEntry, MonthData, Meals } from './types/journal'
 
 type Page = 'diary' | 'search' | 'links' | 'gallery' | 'calendar' | 'trackers' | 'archive' | 'settings'
 
+// Se lee una vez al arrancar: viene de una recarga por versión nueva
+const initialPage = (takePendingPage() as Page | null) || 'diary'
+
 function AppShell({ user, logout }: { user: User; logout: () => Promise<void> }) {
   const {
     currentMonth,
@@ -39,7 +44,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
   } = useJournal(user)
   const { trackers, reflectionPrompts, drinkKeywords, extraStopWords, updateTrackers, updateReflectionPrompts, updateDrinkKeywords, updateExtraStopWords } = useTracker(user)
 
-  const [currentPage, setCurrentPage] = useState<Page>('diary')
+  const [currentPage, setCurrentPage] = useState<Page>(initialPage)
   const [selectedDate, setSelectedDate] = useState(() => today())
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 768)
   const contentRef = useRef<string>('')
@@ -552,6 +557,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
         </header>
 
         <div className={`page-content${currentPage === 'trackers' ? ' page-content--wide' : ''}`}>
+          <PageErrorBoundary key={currentPage}>
           <Suspense fallback={<div className="page-loading">Cargando…</div>}>
           {currentPage === 'diary' && (
             <DayView
@@ -625,6 +631,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
             />
           )}
           </Suspense>
+          </PageErrorBoundary>
         </div>
       </div>
     </div>

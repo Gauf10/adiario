@@ -8,16 +8,20 @@
   "hosting": {
     "public": "dist",
     "predeploy": "npm run build",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
     "rewrites": [
       {
-        "source": "**",
+        "source": "!/assets/**",
         "destination": "/index.html"
       }
     ],
     "headers": [
       {
-        "source": "/sw.js",
+        "source": "**",
         "headers": [
           {
             "key": "Cache-Control",
@@ -26,7 +30,7 @@
         ]
       },
       {
-        "source": "**/*.@(js|css)",
+        "source": "/assets/**",
         "headers": [
           {
             "key": "Cache-Control",
