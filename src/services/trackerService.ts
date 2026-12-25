@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 import { defaultTrackers } from '../defaultTrackers'
+import { adjustTrackerWords } from '../utils/trackerWords'
 import type { Tracker, ReflectionPrompt } from '../types/tracker'
 import { defaultReflectionPrompts } from '../types/tracker'
 
@@ -11,10 +12,10 @@ function trackersRef(uid: string) {
 export async function getTrackers(uid: string): Promise<Tracker[]> {
   const snap = await getDoc(trackersRef(uid))
   if (!snap.exists()) {
-    await setDoc(trackersRef(uid), { list: defaultTrackers })
-    return defaultTrackers
+    await setDoc(trackersRef(uid), { list: adjustTrackerWords(defaultTrackers), wordsAdjusted: true })
+    return adjustTrackerWords(defaultTrackers)
   }
-  const data = snap.data() as { list?: Tracker[] }
+  const data = snap.data() as { list?: Tracker[]; wordsAdjusted?: boolean }
   let list = Array.isArray(data.list) && data.list.length > 0 ? data.list : defaultTrackers
 
   // Incorporar el tracker Titán a listas existentes (una sola vez; no resucita borrados)
@@ -22,6 +23,15 @@ export async function getTrackers(uid: string): Promise<Tracker[]> {
   if (titan && !list.some((t) => t.id === 'titan')) {
     list = [...list, titan]
     await setDoc(trackersRef(uid), { ...data, list })
+  }
+
+  // Ajuste de palabras, una sola vez por cuenta. Solo con datos del servidor, para
+  // no pisar una edición hecha en otro dispositivo; lo que se edite después queda.
+  if (!data.wordsAdjusted && !snap.metadata.fromCache) {
+    list = adjustTrackerWords(list)
+    setDoc(trackersRef(uid), { list, wordsAdjusted: true }, { mergeFields: ['list', 'wordsAdjusted'] }).catch((err) =>
+      console.error('[guardado:habitos]', err)
+    )
   }
   return list
 }
