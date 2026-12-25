@@ -1,11 +1,6 @@
-import type { EcosLink } from '../types/journal'
+import type { Meals } from '../types/journal'
 
-export interface MealMap {
-  breakfast?: string
-  lunch?: string
-  dinner?: string
-  merienda?: string
-}
+export type MealMap = Meals
 
 export function hasMeals(meals?: MealMap): boolean {
   if (!meals) return false
@@ -29,22 +24,10 @@ export function mealsToMarkdown(meals?: MealMap): string {
   return `\n\n### Comidas\n\n${lines.join('\n')}\n`
 }
 
-function linksToMarkdown(links: EcosLink[]): string {
-  if (!links || links.length === 0) return ''
-  const lines = links.map((l) => {
-    const icons: Record<string, string> = {
-      book: '📖', podcast: '🎙️', person: '👤', project: '🚀', talk: '🎤',
-    }
-    return `- ${icons[l.type] || '🔗'} **${l.title}** — _${l.type}_ ([ver en Ecos](https://ecos.app/links/${l.type}/${l.id}))`
-  })
-  return `\n\n### Vínculos\n\n${lines.join('\n')}\n`
-}
-
 export function entryToMarkdown(
   date: string,
   content: string,
   photos: string[],
-  ecosLinks: EcosLink[] = [],
   meals?: MealMap
 ): string {
   const d = new Date(date + 'T12:00:00')
@@ -60,9 +43,6 @@ export function entryToMarkdown(
 
   const mealsMd = mealsToMarkdown(meals)
   if (mealsMd) md += mealsMd
-
-  const extra = linksToMarkdown(ecosLinks)
-  if (extra) md += extra
 
   if (photos.length > 0) {
     md += '\n---\n\n'
@@ -84,7 +64,7 @@ interface MonthFrontMatter {
 
 export function monthToMarkdown(
   month: string,
-  entries: { date: string; content: string; photos: string[]; ecosLinks?: EcosLink[]; meals?: MealMap }[],
+  entries: { date: string; content: string; photos: string[]; meals?: MealMap }[],
   frontMatter?: MonthFrontMatter
 ): string {
   const [y, m] = month.split('-')
@@ -114,8 +94,8 @@ export function monthToMarkdown(
   md += `# ${title}\n\n`
 
   for (const entry of entries) {
-    if (!entry.content && entry.photos.length === 0 && (!entry.ecosLinks || entry.ecosLinks.length === 0) && !hasMeals(entry.meals)) continue
-    md += entryToMarkdown(entry.date, entry.content, entry.photos, entry.ecosLinks, entry.meals)
+    if (!entry.content && entry.photos.length === 0 && !hasMeals(entry.meals)) continue
+    md += entryToMarkdown(entry.date, entry.content, entry.photos, entry.meals)
     md += '\n---\n\n'
   }
 

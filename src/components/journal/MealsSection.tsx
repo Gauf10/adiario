@@ -16,7 +16,7 @@ const defaultMeals: Meals = { breakfast: '', lunch: '', dinner: '', merienda: ''
 
 export default function MealsSection({ meals, onChange }: MealsSectionProps) {
   const [open, setOpen] = useState(false)
-  const current = meals?.breakfast !== undefined ? meals : defaultMeals
+  const current = { ...defaultMeals, ...meals }
   const hasAny = current.breakfast || current.lunch || current.dinner || current.merienda
 
   const update = (key: keyof Meals, value: string) => {

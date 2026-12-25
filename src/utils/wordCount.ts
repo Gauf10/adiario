@@ -1,31 +1,8 @@
-export function countOwnWords(text: string): number {
-  if (!text) return 0
-  let inItalic = false
-  let clean = ''
-  let i = 0
+import { htmlToPlainText } from './search'
 
-  while (i < text.length) {
-    if (text[i] === '*' && text[i + 1] === '*' && text[i + 2] === '*') {
-      inItalic = !inItalic; i += 3; continue
-    }
-    if (text[i] === '_' && text[i + 1] === '_' && text[i + 2] === '_') {
-      inItalic = !inItalic; i += 3; continue
-    }
-    if (text[i] === '*' && text[i + 1] === '*') {
-      i += 2; continue
-    }
-    if (text[i] === '_' && text[i + 1] === '_') {
-      i += 2; continue
-    }
-    if (text[i] === '*') {
-      inItalic = !inItalic; i += 1; continue
-    }
-    if (text[i] === '_') {
-      inItalic = !inItalic; i += 1; continue
-    }
-    if (!inItalic) clean += text[i]
-    i++
-  }
-
-  return clean.trim().split(/\s+/).filter(Boolean).length
+/** Palabras propias: sin etiquetas y sin lo que está en cursiva (citas). */
+export function countOwnWords(html: string): number {
+  if (!html) return 0
+  const own = html.replace(/<(em|i)(\s[^>]*)?>[\s\S]*?<\/(\1)>/gi, '')
+  return htmlToPlainText(own).split(/\s+/).filter(Boolean).length
 }

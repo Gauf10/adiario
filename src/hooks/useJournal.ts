@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth'
 import type { JournalEntry, MonthData } from '../types/journal'
 import { getMonthEntry, saveDayEntry, getAllData } from '../services/journalService'
 import { saveToCache, getFromCache } from '../services/syncService'
+import { newestEntry } from '../utils/monthData'
 import { userKey } from '../lib/auth'
 
 export function useJournal(user: User) {
@@ -48,7 +49,8 @@ export function useJournal(user: User) {
         const next = { ...(prev || {}) }
         const monthNum = String(Number(date.split('-')[1]))
         if (!next[monthNum]) next[monthNum] = {}
-        next[monthNum][date] = entry
+        const cur = next[monthNum][date]
+        next[monthNum] = { ...next[monthNum], [date]: cur ? newestEntry(cur, entry) : entry }
         return next
       })
       return ok

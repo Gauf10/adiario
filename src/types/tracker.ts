@@ -14,7 +14,6 @@ export interface TrackerMatch {
 
 export interface TrackersData {
   list: Tracker[]
-  ecosEnabled?: boolean
 }
 
 export interface ReflectionPrompt {
@@ -22,11 +21,6 @@ export interface ReflectionPrompt {
   label: string
   onlySunday?: boolean
   keywords?: string[]
-}
-
-export interface AppSettings {
-  ecosEnabled: boolean
-  reflectionPrompts: ReflectionPrompt[]
 }
 
 export const defaultReflectionPrompts: ReflectionPrompt[] = [

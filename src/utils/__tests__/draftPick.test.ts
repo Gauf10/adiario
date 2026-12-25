@@ -3,7 +3,7 @@ import { shouldUseDraft, stripUndefined } from '../draftPick'
 import type { JournalEntry } from '../../types/journal'
 
 const entry = (content: string, updatedAt: string): JournalEntry => ({
-  date: '2026-12-10', content, photos: [], ecosLinks: [], createdAt: updatedAt, updatedAt,
+  date: '2026-12-10', content, photos: [], createdAt: updatedAt, updatedAt,
 })
 
 describe('shouldUseDraft', () => {

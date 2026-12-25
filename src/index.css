@@ -919,32 +919,6 @@ body {
   padding: 16px;
 }
 
-.preview-ecos-links {
-  margin-top: 20px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
-.preview-ecos-links h4 {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-
-.preview-ecos-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  font-size: 14px;
-}
-
-.preview-ecos-type {
-  font-size: 12px;
-  color: var(--text-muted);
-  text-transform: capitalize;
-}
-
 .journal-editor-textarea {
   flex: 1;
   min-height: 350px;
@@ -1050,89 +1024,6 @@ body {
 }
 
 /* ── Tracker Badge ── */
-/* ── Ecos Links ── */
-.ecos-links-section {
-  padding: 8px 0;
-}
-
-.ecos-links-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.ecos-links-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
-.ecos-links-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.ecos-links-type-select {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.ecos-links-input-row {
-  display: flex;
-  gap: 8px;
-}
-
-.ecos-links-input-row input {
-  flex: 1;
-  padding: 6px 10px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  color: var(--text-primary);
-  font-size: 13px;
-  outline: none;
-}
-
-.ecos-links-input-row input:focus {
-  border-color: var(--accent);
-}
-
-.ecos-links-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 8px;
-}
-
-.ecos-links-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-xs);
-  font-size: 13px;
-}
-
-.ecos-links-item-title {
-  flex: 1;
-  font-weight: 500;
-}
-
-.ecos-links-item-type {
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: capitalize;
-}
-
 /* ── Reflection Prompts ── */
 .reflection-prompts {
   display: flex;

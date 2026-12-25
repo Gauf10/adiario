@@ -1,4 +1,4 @@
-import { getDaysInMonth, getFirstDayOfMonth, monthName } from '../../utils/date'
+import { today as todayDate, getDaysInMonth, getFirstDayOfMonth, monthName } from '../../utils/date'
 import type { MonthData, JournalEntry } from '../../types/journal'
 
 interface CalendarProps {
@@ -21,7 +21,7 @@ export default function Calendar({
   const daysInMonth = getDaysInMonth(year, month)
   const firstDay = getFirstDayOfMonth(year, month)
   const monthStr = `${year}-${String(month).padStart(2, '0')}`
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayDate()
 
   const hasEntry = (date: string): boolean => {
     if (!monthData) return false

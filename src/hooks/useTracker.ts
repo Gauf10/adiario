@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { User } from 'firebase/auth'
 import type { Tracker, ReflectionPrompt } from '../types/tracker'
-import { getTrackers, saveTrackers, getEcosEnabled, setEcosEnabled, getReflectionPrompts, saveReflectionPrompts, matchTrackers, getDrinkKeywords, setDrinkKeywords, defaultDrinkKeywords, getExtraStopWords, setExtraStopWords } from '../services/trackerService'
+import { getTrackers, saveTrackers, getReflectionPrompts, saveReflectionPrompts, matchTrackers, getDrinkKeywords, setDrinkKeywords, defaultDrinkKeywords, getExtraStopWords, setExtraStopWords } from '../services/trackerService'
 import { defaultTrackers } from '../defaultTrackers'
 import { defaultReflectionPrompts } from '../types/tracker'
 import { userKey } from '../lib/auth'
@@ -9,7 +9,6 @@ import { userKey } from '../lib/auth'
 export function useTracker(user: User) {
   const key = userKey(user)
   const [trackers, setTrackers] = useState<Tracker[]>([])
-  const [ecosEnabled, setEcos] = useState(true)
   const [reflectionPrompts, setReflectionPrompts] = useState<ReflectionPrompt[]>([])
   const [drinkKeywords, setDrinkKeywordsState] = useState<string[]>([])
   const [extraStopWords, setExtraStopWordsState] = useState<string[]>([])
@@ -19,14 +18,12 @@ export function useTracker(user: User) {
     let cancelled = false
     Promise.all([
       getTrackers(key).catch(() => defaultTrackers),
-      getEcosEnabled(key).catch(() => true),
       getReflectionPrompts(key).catch(() => defaultReflectionPrompts),
       getDrinkKeywords(key).catch(() => defaultDrinkKeywords),
       getExtraStopWords(key).catch(() => []),
-    ]).then(([t, e, r, d, s]) => {
+    ]).then(([t, r, d, s]) => {
       if (cancelled) return
       setTrackers(t)
-      setEcos(e)
       setReflectionPrompts(r)
       setDrinkKeywordsState(d)
       setExtraStopWordsState(s)
@@ -42,14 +39,6 @@ export function useTracker(user: User) {
     async (newTrackers: Tracker[]) => {
       setTrackers(newTrackers)
       await saveTrackers(key, newTrackers)
-    },
-    [key]
-  )
-
-  const toggleEcos = useCallback(
-    async (enabled: boolean) => {
-      setEcos(enabled)
-      await setEcosEnabled(key, enabled)
     },
     [key]
   )
@@ -86,5 +75,5 @@ export function useTracker(user: User) {
     [key]
   )
 
-  return { trackers, ecosEnabled, reflectionPrompts, drinkKeywords, extraStopWords, loading, updateTrackers, toggleEcos, updateReflectionPrompts, updateDrinkKeywords, updateExtraStopWords, match }
+  return { trackers, reflectionPrompts, drinkKeywords, extraStopWords, loading, updateTrackers, updateReflectionPrompts, updateDrinkKeywords, updateExtraStopWords, match }
 }

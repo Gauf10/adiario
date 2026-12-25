@@ -1,3 +1,5 @@
+import { htmlToPlainText } from './search'
+
 const DEFAULT_STOP_WORDS = new Set([
   'el', 'la', 'los', 'las', 'lo', 'un', 'una', 'unos', 'unas',
   'de', 'del', 'al', 'a', 'en', 'por', 'con', 'para', 'sin',
@@ -73,9 +75,8 @@ export interface WordCount {
 }
 
 export function stripHtml(html: string): string {
-  let text = html.replace(/<(em|i)(\s[^>]*)?>[\s\S]*?<\/(\1)>/gi, '')
-  text = text.replace(/<[^>]+>/g, '')
-  return text
+  const text = html.replace(/<(em|i)(\s[^>]*)?>[\s\S]*?<\/(\1)>/gi, '')
+  return htmlToPlainText(text)
 }
 
 export function wordFrequency(

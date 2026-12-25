@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore'
 import { getAuth } from 'firebase/auth'
 import { db, authReady } from '../lib/firebase'
 
@@ -42,4 +42,22 @@ export async function setMonthlyKms(uid: string, month: string, kms: number): Pr
   await retry(async () => {
     await setDoc(doc(db, 'users', uid, 'metrics', month), { kms })
   })
+}
+
+export async function getAllKms(uid: string): Promise<Record<string, number>> {
+  await authReady
+  return retry(async () => {
+    const snap = await getDocs(collection(db, 'users', uid, 'metrics'))
+    const out: Record<string, number> = {}
+    for (const d of snap.docs) if (d.data().kms) out[d.id] = d.data().kms
+    return out
+  })
+}
+
+/** Completa solo los meses que no tienen km cargados. */
+export async function restoreMissingKms(uid: string, kms: Record<string, number>): Promise<void> {
+  const current = await getAllKms(uid)
+  for (const [month, value] of Object.entries(kms)) {
+    if (!current[month] && value > 0) await setMonthlyKms(uid, month, value)
+  }
 }

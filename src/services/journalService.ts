@@ -11,6 +11,7 @@ import {
 import { getAuth } from 'firebase/auth'
 import { db, authReady } from '../lib/firebase'
 import type { JournalEntry, MonthData } from '../types/journal'
+import { normalizeMonths, pickNewerDays } from '../utils/monthData'
 import { stripUndefined } from '../utils/draftPick'
 
 function journalRef(uid: string, year: string, month: string) {
@@ -164,14 +165,44 @@ export async function getYearData(
   return result
 }
 
+/**
+ * Suma los días de un backup. Un día ya guardado solo se reemplaza si el del
+ * backup es más nuevo; los demás días del mes no se tocan.
+ */
 export async function importData(
   uid: string,
   data: Record<string, MonthData>
-): Promise<void> {
-  for (const [monthKey, monthData] of Object.entries(data)) {
+): Promise<{ added: number; kept: number }> {
+  let added = 0
+  let kept = 0
+  for (const [monthKey, incoming] of Object.entries(normalizeMonths(data))) {
     const [y, m] = monthKey.split('-')
-    const ref = journalRef(uid, y, m)
-    await setDoc(ref, stripUndefined(monthData))
+    const monthNum = String(Number(m))
+    const existing = await getMonthEntry(uid, y, m)
+    const days = pickNewerDays(existing?.[monthNum], incoming[monthNum] || {})
+    const dates = Object.keys(days)
+    added += dates.length
+    kept += Object.keys(incoming[monthNum] || {}).length - dates.length
+    if (dates.length === 0) continue
+    await setDoc(
+      journalRef(uid, y, m),
+      { [monthNum]: stripUndefined(days) },
+      { mergeFields: dates.map((d) => new FieldPath(monthNum, d)) }
+    )
   }
+  return { added, kept }
 }
 
+/** Copia a su mes un día que quedó guardado en otro. Solo si ahí no existe; no borra el original. */
+export async function moveMisplacedDay(uid: string, fromMonth: string, date: string): Promise<void> {
+  const flag = `adiario_movido_${date}`
+  if (localStorage.getItem(flag)) return
+  const [fy, fm] = fromMonth.split('-')
+  const [y, m] = date.split('-')
+  const from = await getMonthEntry(uid, fy, fm)
+  const entry = Object.values(from || {}).map((d) => d[date]).find(Boolean)
+  const target = await getMonthEntry(uid, y, m)
+  if (!from || !target) return
+  if (entry && !target[String(Number(m))]?.[date]) await saveDayEntry(uid, date, entry)
+  localStorage.setItem(flag, '1')
+}

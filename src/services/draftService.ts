@@ -9,9 +9,11 @@ interface DraftData {
   content: string
   meals: { breakfast?: string; lunch?: string; dinner?: string; merienda?: string }
   timestamp: number
+  /** Escrito antes de leer lo guardado: hay que sumarlo, no reemplazar */
+  partial?: boolean
 }
 
-export async function saveDraft(date: string, data: { content: string; meals: DraftData['meals'] }): Promise<void> {
+export async function saveDraft(date: string, data: Omit<DraftData, 'timestamp'>): Promise<void> {
   await set(DRAFT_PREFIX + date, { ...data, timestamp: Date.now() } satisfies DraftData)
 }
 
@@ -23,10 +25,6 @@ export async function getDraft(date: string): Promise<DraftData | null> {
     return null
   }
   return draft
-}
-
-export async function clearDraft(date: string): Promise<void> {
-  await del(DRAFT_PREFIX + date)
 }
 
 /** Borra el borrador solo si no es más nuevo que `savedAt` (lo que ya llegó al servidor). */

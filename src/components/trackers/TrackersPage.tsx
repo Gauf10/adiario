@@ -6,6 +6,7 @@ import { matchTrackers } from '../../services/trackerService'
 import { getMonthlyKms, setMonthlyKms } from '../../services/metricsService'
 import { getYearData } from '../../services/journalService'
 import { getDaysInMonth } from '../../utils/date'
+import { countOwnWords } from '../../utils/wordCount'
 import { wordFrequency } from '../../utils/wordFrequency'
 import { userKey } from '../../lib/auth'
 
@@ -71,13 +72,6 @@ function buildRanking(
       .slice(0, 5)
       .map(([name, count]) => ({ name, count }))
   return { foods: top(counts), drinks: top(drinkCounts) }
-}
-
-function wordCount(html: string): number {
-  let text = html.replace(/<(em|i)(\s[^>]*)?>[\s\S]*?<\/(\1)>/gi, '')
-  text = text.replace(/<[^>]+>/g, '').trim()
-  if (!text) return 0
-  return text.split(/\s+/).filter(Boolean).length
 }
 
 function WordCountChart({ data }: { data: { day: number; words: number }[] }) {
@@ -252,7 +246,7 @@ export default function TrackersPage({
         for (const id of ids) {
           presence[id]?.add(day)
         }
-        wordData.push({ day, words: wordCount(entry.content) })
+        wordData.push({ day, words: countOwnWords(entry.content) })
       }
     }
   }
@@ -274,7 +268,7 @@ export default function TrackersPage({
       for (const dayEntries of Object.values(md)) {
         for (const entry of Object.values(dayEntries)) {
           if (!entry.content) continue
-          words += wordCount(entry.content)
+          words += countOwnWords(entry.content)
         }
       }
     }

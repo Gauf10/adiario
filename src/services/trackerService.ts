@@ -11,7 +11,7 @@ function trackersRef(uid: string) {
 export async function getTrackers(uid: string): Promise<Tracker[]> {
   const snap = await getDoc(trackersRef(uid))
   if (!snap.exists()) {
-    await setDoc(trackersRef(uid), { list: defaultTrackers, ecosEnabled: true })
+    await setDoc(trackersRef(uid), { list: defaultTrackers })
     return defaultTrackers
   }
   const data = snap.data() as { list?: Tracker[] }
@@ -33,19 +33,6 @@ export async function saveTrackers(
   const snap = await getDoc(trackersRef(uid))
   const existing = snap.exists() ? snap.data() : {}
   await setDoc(trackersRef(uid), { ...existing, list: trackers })
-}
-
-export async function getEcosEnabled(uid: string): Promise<boolean> {
-  const snap = await getDoc(trackersRef(uid))
-  if (!snap.exists()) return true
-  const data = snap.data() as { ecosEnabled?: boolean }
-  return data.ecosEnabled !== false
-}
-
-export async function setEcosEnabled(uid: string, enabled: boolean): Promise<void> {
-  const snap = await getDoc(trackersRef(uid))
-  const existing = snap.exists() ? snap.data() : { list: defaultTrackers }
-  await setDoc(trackersRef(uid), { ...existing, ecosEnabled: enabled })
 }
 
 export async function getReflectionPrompts(uid: string): Promise<ReflectionPrompt[]> {
@@ -128,4 +115,26 @@ export function matchTrackers(
     }
   }
   return matched
+}
+
+export interface BackupSettings {
+  list?: Tracker[]
+  reflectionPrompts?: ReflectionPrompt[]
+  drinkKeywords?: string[]
+  extraStopWords?: string[]
+}
+
+export async function getBackupSettings(uid: string): Promise<BackupSettings> {
+  const snap = await getDoc(trackersRef(uid))
+  const d = (snap.data() || {}) as BackupSettings
+  const out: BackupSettings = {}
+  if (d.list) out.list = d.list
+  if (d.reflectionPrompts) out.reflectionPrompts = d.reflectionPrompts
+  if (d.drinkKeywords) out.drinkKeywords = d.drinkKeywords
+  if (d.extraStopWords) out.extraStopWords = d.extraStopWords
+  return out
+}
+
+export async function restoreBackupSettings(uid: string, settings: BackupSettings): Promise<void> {
+  await setDoc(trackersRef(uid), settings, { mergeFields: Object.keys(settings) })
 }

@@ -1,9 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import type { JournalEntry, SaveStatus, EcosLink } from '../../types/journal'
+import type { JournalEntry, SaveStatus } from '../../types/journal'
 import type { Tracker, ReflectionPrompt } from '../../types/tracker'
 import SaveIndicator from '../common/SaveIndicator'
 import TrackerBadge from '../trackers/TrackerBadge'
-import EcosLinksSection from './EcosLinksSection'
 import ReflectionPrompts from './ReflectionPrompts'
 import MealsSection from './MealsSection'
 import RichEditor, { type RichEditorHandle } from './RichEditor'
@@ -11,18 +10,18 @@ import PhotoCropper from '../common/PhotoCropper'
 import { matchTrackers } from '../../services/trackerService'
 import { uploadPhoto } from '../../lib/storage'
 import { ensureHtml } from '../../utils/contentFormat'
+import { htmlToPlainText } from '../../utils/search'
+import { countOwnWords } from '../../utils/wordCount'
 
 interface JournalEditorProps {
   date: string
   entry: JournalEntry | null
   saveStatus: SaveStatus
   trackers: Tracker[]
-  ecosEnabled: boolean
   reflectionPrompts: ReflectionPrompt[]
   onContentChange: (content: string) => void
   onSave: () => void
   onDateChange: (delta: number) => void
-  onEcosLinksChange: (links: EcosLink[]) => void
   meals: { breakfast?: string; lunch?: string; dinner?: string; merienda?: string }
   onMealsChange: (meals: { breakfast?: string; lunch?: string; dinner?: string; merienda?: string }) => void
   onTrackersChange: (ignored: string[]) => void
@@ -42,12 +41,10 @@ export default function JournalEditor({
   entry,
   saveStatus,
   trackers,
-  ecosEnabled,
   reflectionPrompts,
   onContentChange,
   onSave,
   onDateChange,
-  onEcosLinksChange,
   meals,
   onMealsChange,
   onTrackersChange,
@@ -106,17 +103,17 @@ export default function JournalEditor({
 
   const toggleTrackerIgnored = useCallback(
     (id: string) => {
-      setIgnoredTrackers((prev) => {
-        const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-        onTrackersChange(next)
-        return next
-      })
+      const next = ignoredTrackers.includes(id) ? ignoredTrackers.filter((x) => x !== id) : [...ignoredTrackers, id]
+      setIgnoredTrackers(next)
+      onTrackersChange(next)
     },
-    [onTrackersChange]
+    [onTrackersChange, ignoredTrackers]
   )
 
   const handleChange = useCallback(
     (value: string) => {
+      // Ya hay edición propia: el primer guardado no debe volver a cargar el editor
+      initialSyncedRef.current = true
       setContent(value)
       onContentChange(value)
     },
@@ -161,7 +158,7 @@ export default function JournalEditor({
   )
 
   const handleCopy = useCallback(() => {
-    const text = content.replace(/<[^>]+>/g, '').trim()
+    const text = htmlToPlainText(content).trim()
     if (!text) return
     const done = () => {
       setCopied(true)
@@ -188,11 +185,7 @@ export default function JournalEditor({
   const ignoredActive = allMatchedTrackers.filter((id) => ignoredTrackers.includes(id))
   const dayName = formatDate(date)
 
-  const wordCount = content ? (() => {
-    let t = content.replace(/<(em|i)(\s[^>]*)?>[\s\S]*?<\/(\1)>/gi, '')
-    t = t.replace(/<[^>]+>/g, '').trim()
-    return t ? t.split(/\s+/).filter(Boolean).length : 0
-  })() : 0
+  const wordCount = countOwnWords(content)
   const photoCount = (content.match(/<img\b/gi) || []).length
   const trackerIcons = matchedTrackers
     .map((id) => trackers.find((t) => t.id === id))
@@ -302,13 +295,6 @@ export default function JournalEditor({
       <ReflectionPrompts content={content} prompts={reflectionPrompts} date={date} onInsert={(text) => editorRef.current?.insertText(text)} />
 
       <MealsSection meals={meals} onChange={onMealsChange} />
-
-      {ecosEnabled && (
-        <EcosLinksSection
-          links={entry?.ecosLinks || []}
-          onChange={onEcosLinksChange}
-        />
-      )}
 
       <div className="journal-editor-trackers">
         {matchedTrackers.length > 0 && (

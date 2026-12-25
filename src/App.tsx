@@ -15,14 +15,16 @@ const LinksPage = lazy(() => import('./components/journal/LinksPage'))
 const GalleryPage = lazy(() => import('./components/gallery/GalleryPage'))
 const SearchPage = lazy(() => import('./components/search/SearchPage'))
 import SaveIndicator from './components/common/SaveIndicator'
+import { hasMeals } from './utils/markdown'
 import { today, dateToMonth } from './utils/date'
-import { getMonthEntry } from './services/journalService'
+import { getMonthEntry, moveMisplacedDay } from './services/journalService'
 import { saveDraft, getDraft, clearExpiredDrafts, clearDraftIfNotNewer } from './services/draftService'
 import { shouldUseDraft } from './utils/draftPick'
 import { userKey } from './lib/auth'
 import { replaceAnchor, removeImage, replaceImageSrc, storagePathFromUrl } from './lib/htmlEdit'
 import { uploadPhoto, deletePhoto } from './lib/storage'
-import type { JournalEntry, EcosLink, MonthData } from './types/journal'
+import { newestEntry, normalizeMonths, joinTyped } from './utils/monthData'
+import type { JournalEntry, MonthData, Meals } from './types/journal'
 
 type Page = 'diary' | 'search' | 'links' | 'gallery' | 'calendar' | 'trackers' | 'archive' | 'settings'
 
@@ -35,7 +37,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
     getEntry,
     exportAll,
   } = useJournal(user)
-  const { trackers, ecosEnabled, reflectionPrompts, drinkKeywords, extraStopWords, updateTrackers, toggleEcos, updateReflectionPrompts, updateDrinkKeywords, updateExtraStopWords } = useTracker(user)
+  const { trackers, reflectionPrompts, drinkKeywords, extraStopWords, updateTrackers, updateReflectionPrompts, updateDrinkKeywords, updateExtraStopWords } = useTracker(user)
 
   const [currentPage, setCurrentPage] = useState<Page>('diary')
   const [selectedDate, setSelectedDate] = useState(() => today())
@@ -44,12 +46,26 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
   const dirtyRef = useRef(false)
   const emptyConfirmedRef = useRef<Record<string, boolean>>({})
   const [verifiedEntry, setVerifiedEntry] = useState<JournalEntry | null>(null)
-  const [meals, setMeals] = useState<{ breakfast?: string; lunch?: string; dinner?: string; merienda?: string }>({})
+  const verifiedRef = useRef(verifiedEntry)
+  verifiedRef.current = verifiedEntry
+  const [meals, setMealsState] = useState<Meals>({})
+  const mealsRef = useRef<Meals>({})
+  const setMeals = useCallback((m: Meals) => {
+    mealsRef.current = m
+    setMealsState(m)
+  }, [])
+  const selectedDateRef = useRef(selectedDate)
+  selectedDateRef.current = selectedDate
+  // Día cuyo contenido guardado ya se leyó. Hasta entonces no se sube nada,
+  // para no reemplazar lo que había con lo recién tipeado.
+  const loadedDateRef = useRef<string | null>(null)
+  const loadSeqRef = useRef(0)
+  const lastEditRef = useRef(0)
+  const [loadVersion, setLoadVersion] = useState(0)
   const [trackerMonth, setTrackerMonth] = useState(() => currentMonth)
   const [trackerMonthData, setTrackerMonthData] = useState<MonthData | null>(null)
   const [saveTimes, setSaveTimes] = useState<Record<string, { serverAt?: number; localAt?: number }>>({})
 
-  const entry = getEntry(selectedDate)
 
   // Reintentos de guardados fallidos: si una escritura no llega al server
   // (p. ej. race de auth al arrancar, offline), se reintenta con backoff
@@ -59,6 +75,11 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
   const recordSave = useCallback(
     async (date: string, entry: JournalEntry): Promise<boolean> => {
       const startedAt = Date.now()
+      // El día en pantalla queda siempre con lo último guardado: si no, al ir a
+      // otra página y volver, el editor mostraba la versión con la que se abrió.
+      if (date === selectedDateRef.current) {
+        setVerifiedEntry((prev) => (prev?.date === date ? newestEntry(prev, entry) : entry))
+      }
       const ok = await saveEntry(date, entry)
       const now = Date.now()
       // Llegó al servidor: el borrador local (si no es más nuevo) ya no hace falta
@@ -124,7 +145,8 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
   const handleSave = useCallback(async () => {
     const date = selectedDate
     const content = contentRef.current
-    const existingEntry = verifiedEntry || getEntry(date)
+    // Por ref: el guardado diferido puede correr con una versión anterior de esta función
+    const existingEntry = verifiedRef.current?.date === date ? verifiedRef.current : getEntry(date)
 
     if (!dirtyRef.current) {
       // Sin edición local: jamás pisar el día con lo que haya en contentRef
@@ -132,32 +154,31 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
       return true
     }
 
-    if (!content) {
-      const hasServerContent =
-        !!existingEntry?.content ||
-        !!(existingEntry?.meals && (existingEntry.meals.breakfast || existingEntry.meals.lunch || existingEntry.meals.dinner || existingEntry.meals.merienda)) ||
-        (existingEntry?.ecosLinks?.length ?? 0) > 0
-      if (hasServerContent && !emptyConfirmedRef.current[date]) {
-        const ok = window.confirm(
-          'Este día ya tiene contenido guardado. ¿Vaciar el día?'
-        )
-        if (!ok) return true
-        emptyConfirmedRef.current[date] = true
-      }
+    const dayMeals = mealsRef.current
+
+    if (loadedDateRef.current !== date) {
+      // Todavía no se leyó lo guardado: solo borrador; al terminar la lectura se une y se sube.
+      await saveDraft(date, { content, meals: dayMeals, partial: true })
+      return false
     }
 
-    await saveDraft(date, { content, meals })
+    if (!content && existingEntry?.content && !emptyConfirmedRef.current[date]) {
+      const ok = window.confirm('Este día ya tiene contenido guardado. ¿Vaciar el día?')
+      if (!ok) return true
+      emptyConfirmedRef.current[date] = true
+    }
+
+    await saveDraft(date, { content, meals: dayMeals })
     return recordSave(date, {
       date,
       content,
       photos: existingEntry?.photos || [],
-      ecosLinks: existingEntry?.ecosLinks || [],
       createdAt: existingEntry?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      meals: meals.breakfast || meals.lunch || meals.dinner || meals.merienda ? meals : {},
+      meals: hasMeals(dayMeals) ? dayMeals : {},
       ignoredTrackers: existingEntry?.ignoredTrackers || [],
     })
-  }, [selectedDate, recordSave, getEntry, meals, verifiedEntry])
+  }, [selectedDate, recordSave, getEntry])
 
   const { triggerSave, forceSave, status: saveStatus } = useAutoSave({
     save: handleSave,
@@ -168,13 +189,19 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
     (content: string) => {
       contentRef.current = content
       dirtyRef.current = true
+      lastEditRef.current = Date.now()
       triggerSave()
     },
     [triggerSave]
   )
 
   const loadDateContent = useCallback(async (date: string) => {
+    const seq = ++loadSeqRef.current
+    const stale = () => seq !== loadSeqRef.current
     dirtyRef.current = false
+    loadedDateRef.current = null
+    contentRef.current = ''
+    setMeals({})
     emptyConfirmedRef.current = {}
     setVerifiedEntry(null)
     let e = getEntry(date)
@@ -187,32 +214,51 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
         e = null
       }
     }
-    setVerifiedEntry(e)
-    if (!dirtyRef.current) {
-      contentRef.current = e?.content || ''
-      setMeals(e?.meals || {})
-    }
     const draft = await getDraft(date)
-    if (draft && shouldUseDraft(e, draft) && !dirtyRef.current) {
-      // Borrador local más nuevo que el servidor (no se llegó a subir):
-      // se muestra y se vuelve a subir.
-      contentRef.current = draft.content
-      setMeals(draft.meals)
-      const restored: JournalEntry = {
-        date,
-        content: draft.content,
-        photos: e?.photos || [],
-        ecosLinks: e?.ecosLinks || [],
-        createdAt: e?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        meals: draft.meals && (draft.meals.breakfast || draft.meals.lunch || draft.meals.dinner || draft.meals.merienda) ? draft.meals : (e?.meals || {}),
-        ignoredTrackers: e?.ignoredTrackers || [],
-      }
-      setVerifiedEntry(restored)
-      // Subirlo ya, con la fecha explícita (no depende del día seleccionado)
-      recordSave(date, restored)
+    // Mientras se leía se pasó a otro día: no mezclar
+    if (stale()) return
+
+    const build = (content: string, m: Meals): JournalEntry => ({
+      date,
+      content,
+      photos: e?.photos || [],
+      createdAt: e?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      meals: hasMeals(m) ? m : {},
+      ignoredTrackers: e?.ignoredTrackers || [],
+    })
+
+    // Borrador local más nuevo que el servidor (no se llegó a subir): se recupera
+    let content = e?.content || ''
+    let dayMeals: Meals = e?.meals || {}
+    let pending = false
+    if (draft && shouldUseDraft(e, draft)) {
+      content = draft.partial ? joinTyped(content, draft.content) : draft.content
+      dayMeals = hasMeals(draft.meals) ? { ...dayMeals, ...draft.meals } : dayMeals
+      pending = true
     }
-  }, [getEntry, user, recordSave])
+    if (dirtyRef.current) {
+      // Se empezó a escribir antes de que terminara la lectura: se agrega al final.
+      // Si ya había quedado en el borrador, no se repite.
+      const base = draft?.partial ? e?.content || '' : content
+      content = joinTyped(base, contentRef.current)
+      const typed = Object.fromEntries(Object.entries(mealsRef.current).filter(([, v]) => v))
+      dayMeals = { ...dayMeals, ...typed }
+      pending = true
+    }
+
+    loadedDateRef.current = date
+    contentRef.current = content
+    setMeals(dayMeals)
+    if (pending) {
+      const restored = build(content, dayMeals)
+      setVerifiedEntry(restored)
+      setLoadVersion((v) => v + 1)
+      recordSave(date, restored)
+    } else {
+      setVerifiedEntry(e)
+    }
+  }, [getEntry, user, recordSave, setMeals])
 
   const handleDateChange = useCallback(
     (delta: number) => {
@@ -244,73 +290,32 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
     [currentMonth, loadMonth, forceSave, loadDateContent]
   )
 
-  const handleEcosLinksChange = useCallback(
-    (links: EcosLink[]) => {
-      const existingEntry = getEntry(selectedDate)
-      contentRef.current = contentRef.current || existingEntry?.content || ''
-      dirtyRef.current = true
-      recordSave(selectedDate, {
-        date: selectedDate,
-        content: contentRef.current,
-        photos: existingEntry?.photos || [],
-        ecosLinks: links,
-        createdAt: existingEntry?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        meals: meals.breakfast || meals.lunch || meals.dinner || meals.merienda ? meals : {},
-        ignoredTrackers: existingEntry?.ignoredTrackers || [],
-      })
-    },
-    [selectedDate, getEntry, recordSave, meals]
-  )
-
   const handleMealsChange = useCallback(
-    (m: { breakfast?: string; lunch?: string; dinner?: string; merienda?: string }) => {
+    (m: Meals) => {
       setMeals(m)
-      const existingEntry = getEntry(selectedDate)
-      contentRef.current = contentRef.current || existingEntry?.content || ''
+      // Antes se subía el día entero con cada letra: ahora espera, como el texto
       dirtyRef.current = true
-      recordSave(selectedDate, {
-        date: selectedDate,
-        content: contentRef.current,
-        photos: existingEntry?.photos || [],
-        ecosLinks: existingEntry?.ecosLinks || [],
-        createdAt: existingEntry?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        meals: m.breakfast || m.lunch || m.dinner || m.merienda ? m : {},
-        ignoredTrackers: existingEntry?.ignoredTrackers || [],
-      })
+      lastEditRef.current = Date.now()
+      triggerSave()
     },
-    [selectedDate, getEntry, recordSave]
+    [setMeals, triggerSave]
   )
 
   const handleTrackersChange = useCallback(
     async (ignored: string[]) => {
-      let existingEntry = getEntry(selectedDate)
-      if (!existingEntry) {
-        const [yy, mm] = selectedDate.split('-')
-        try {
-          const data = await getMonthEntry(userKey(user), yy, mm)
-          existingEntry = data?.[String(Number(mm))]?.[selectedDate] || null
-        } catch {
-          existingEntry = null
-        }
-      }
-      contentRef.current = contentRef.current || existingEntry?.content || ''
-      dirtyRef.current = true
-      const entry: JournalEntry = {
+      if (loadedDateRef.current !== selectedDate) return false
+      const existingEntry = verifiedEntry || getEntry(selectedDate)
+      return recordSave(selectedDate, {
         date: selectedDate,
         content: contentRef.current,
         photos: existingEntry?.photos || [],
-        ecosLinks: existingEntry?.ecosLinks || [],
         createdAt: existingEntry?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        meals: existingEntry?.meals,
+        meals: hasMeals(mealsRef.current) ? mealsRef.current : {},
         ignoredTrackers: ignored,
-      }
-      setVerifiedEntry(entry)
-      return recordSave(selectedDate, entry)
+      })
     },
-    [selectedDate, getEntry, recordSave, user]
+    [selectedDate, verifiedEntry, getEntry, recordSave]
   )
 
   const updateDayContent = useCallback(
@@ -326,16 +331,19 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
         }
       }
       if (!existing) return false
-      const newContent = updater(existing.content || '')
-      if (newContent === existing.content) return true
+      // El día abierto puede tener texto todavía sin subir: partir de eso
+      const isOpen = loadedDateRef.current === date
+      const current = isOpen ? contentRef.current : existing.content || ''
+      const newContent = updater(current)
+      if (newContent === current) return true
+      if (isOpen) contentRef.current = newContent
       return recordSave(date, {
         date,
         content: newContent,
         photos: existing.photos || [],
-        ecosLinks: existing.ecosLinks || [],
         createdAt: existing.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        meals: existing.meals || {},
+        meals: isOpen ? mealsRef.current : existing.meals || {},
         ignoredTrackers: existing.ignoredTrackers || [],
       })
     },
@@ -421,7 +429,41 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
     })()
     clearExpiredDrafts()
     loadDateContent(selectedDate)
+    // El 1/2/2026 quedó guardado dentro de enero y el calendario no lo mostraba
+    moveMisplacedDay(userKey(user), '2026-01', '2026-02-01').catch(() => {})
   }, [])
+
+  // Si la app quedó abierta en "hoy" y se vuelve otro día, pasar al día nuevo.
+  // Si se escribió hace poco (p. ej. pasada la medianoche) se queda donde está.
+  const openedTodayRef = useRef(today())
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.hidden) return
+      const now = today()
+      if (now === openedTodayRef.current) return
+      if (selectedDateRef.current === openedTodayRef.current) {
+        if (Date.now() - lastEditRef.current < 2 * 60 * 60 * 1000) return
+        forceSave()
+        if (dateToMonth(now) !== currentMonth) loadMonth(dateToMonth(now))
+        setSelectedDate(now)
+        loadDateContent(now)
+      }
+      openedTodayRef.current = now
+    }
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('focus', onReturn)
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('focus', onReturn)
+    }
+  }, [currentMonth, loadMonth, forceSave, loadDateContent])
+
+  const exportNormalized = useCallback(async () => normalizeMonths(await exportAll()), [exportAll])
+
+  const handleImported = useCallback(async () => {
+    await loadMonth(currentMonth)
+    window.location.reload()
+  }, [loadMonth, currentMonth])
 
   useEffect(() => {
     const handleVisibility = () => {
@@ -478,7 +520,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
       )}
       <Sidebar
         currentPage={currentPage}
-        onNavigate={(page: string) => { setCurrentPage(page as Page); setSidebarOpen(false) }}
+        onNavigate={(page: string) => { if (dirtyRef.current) forceSave(); setCurrentPage(page as Page); setSidebarOpen(false) }}
         onClose={() => setSidebarOpen(false)}
         onLogout={logout}
         userName={userName}
@@ -513,23 +555,22 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
           <Suspense fallback={<div className="page-loading">Cargando…</div>}>
           {currentPage === 'diary' && (
             <DayView
+              key={loadVersion}
               selectedDate={selectedDate}
-              entry={verifiedEntry || currentEntry}
+              entry={verifiedEntry?.date === selectedDate ? verifiedEntry : currentEntry}
               saveStatus={saveStatus}
               trackers={trackers}
-              ecosEnabled={ecosEnabled}
               reflectionPrompts={reflectionPrompts}
               onContentChange={handleContentChange}
               onSave={forceSave}
               onDateChange={handleDateChange}
-              onEcosLinksChange={handleEcosLinksChange}
               meals={meals}
               onMealsChange={handleMealsChange}
               onTrackersChange={handleTrackersChange}
             />
           )}
           {currentPage === 'search' && (
-            <SearchPage getAllEntries={exportAll} onOpenDay={handleSelectDate} />
+            <SearchPage getAllEntries={exportNormalized} onOpenDay={handleSelectDate} />
           )}
           {currentPage === 'calendar' && (
             <div className="day-view">
@@ -545,7 +586,7 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
           )}
           {currentPage === 'links' && (
             <LinksPage
-              getAllEntries={exportAll}
+              getAllEntries={exportNormalized}
               onOpenDay={handleSelectDate}
               onEditLink={handleEditLink}
             />
@@ -569,17 +610,15 @@ function AppShell({ user, logout }: { user: User; logout: () => Promise<void> })
             />
           )}
           {currentPage === 'archive' && (
-            <ArchivePage user={user} trackers={trackers} exportAll={exportAll} />
+            <ArchivePage user={user} trackers={trackers} exportAll={exportAll} onImported={handleImported} />
           )}
           {currentPage === 'settings' && (
             <SettingsPage
               trackers={trackers}
-              ecosEnabled={ecosEnabled}
               reflectionPrompts={reflectionPrompts}
               drinkKeywords={drinkKeywords}
               extraStopWords={extraStopWords}
               onTrackersUpdate={updateTrackers}
-              onEcosToggle={toggleEcos}
               onReflectionPromptsUpdate={updateReflectionPrompts}
               onDrinkKeywordsUpdate={updateDrinkKeywords}
               onExtraStopWordsUpdate={updateExtraStopWords}

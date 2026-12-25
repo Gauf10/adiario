@@ -1,22 +1,17 @@
-export interface EcosLink {
-  type: 'book' | 'podcast' | 'person' | 'project' | 'talk'
-  id: string
-  title: string
+export interface Meals {
+  breakfast?: string
+  lunch?: string
+  dinner?: string
+  merienda?: string
 }
 
 export interface JournalEntry {
   date: string
   content: string
   photos: string[]
-  ecosLinks: EcosLink[]
   createdAt: string
   updatedAt: string
-  meals?: {
-    breakfast?: string
-    lunch?: string
-    dinner?: string
-    merienda?: string
-  }
+  meals?: Meals
   ignoredTrackers?: string[]
 }
 
@@ -29,11 +24,3 @@ export interface MonthData {
 }
 
 export type SaveStatus = 'saved' | 'saved-local' | 'saving' | 'error' | 'unsaved'
-
-export const ECOS_LINK_TYPES = [
-  { value: 'book', label: 'Libro', icon: '📖' },
-  { value: 'podcast', label: 'Podcast', icon: '🎙️' },
-  { value: 'person', label: 'Persona', icon: '👤' },
-  { value: 'project', label: 'Proyecto', icon: '🚀' },
-  { value: 'talk', label: 'Charla', icon: '🎤' },
-] as const

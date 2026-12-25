@@ -1,15 +1,20 @@
 import { useState, useEffect, useRef } from 'react'
 import type { User } from 'firebase/auth'
-import type { MonthData, JournalEntry } from '../../types/journal'
+import type { MonthData } from '../../types/journal'
 import type { Tracker } from '../../types/tracker'
-import { getMonthEntry, getAllMonths, importData, saveDayEntry } from '../../services/journalService'
-import { exportMonthToMarkdown, exportAllToZip, exportBackup, parseBackup, parseMarkdownMonth, parseLegacyMarkdownMonth, downloadBlob } from '../../services/exportService'
+import { getMonthEntry, getAllMonths, importData } from '../../services/journalService'
+import { exportMonthToMarkdown, exportAllToZip, exportBackup, parseBackup, downloadBlob } from '../../services/exportService'
+import { getBackupSettings, restoreBackupSettings } from '../../services/trackerService'
+import { getAllKms, restoreMissingKms } from '../../services/metricsService'
+import { normalizeMonths } from '../../utils/monthData'
+import { today } from '../../utils/date'
 import { userKey } from '../../lib/auth'
 
 interface ArchivePageProps {
   user: User
   trackers: Tracker[]
   exportAll: () => Promise<Record<string, MonthData>>
+  onImported: () => void
 }
 
 function recentMonths(count: number): string[] {
@@ -74,10 +79,9 @@ function MonthPicker({ months, value, onChange }: { months: string[]; value: str
   )
 }
 
-export default function ArchivePage({ user, trackers, exportAll }: ArchivePageProps) {
+export default function ArchivePage({ user, trackers, exportAll, onImported }: ArchivePageProps) {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  const [importFile, setImportFile] = useState<File | null>(null)
   const [availableMonths, setAvailableMonths] = useState<string[]>([])
   const [exportMonth, setExportMonth] = useState(() => {
     const now = new Date()
@@ -111,20 +115,21 @@ export default function ArchivePage({ user, trackers, exportAll }: ArchivePagePr
       setMessage('Exportado correctamente.')
     } catch {
       setMessage('Error al exportar.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   const handleExportAll = async () => {
     setLoading(true)
     try {
       setMessage('Preparando exportación...')
-      const allData = await exportAll()
+      const allData = normalizeMonths(await exportAll())
       const blob = await exportAllToZip(allData)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `adiario-completo-${new Date().toISOString().slice(0, 10)}.zip`
+      a.download = `adiario-completo-${today()}.zip`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -139,50 +144,12 @@ export default function ArchivePage({ user, trackers, exportAll }: ArchivePagePr
   const handleExportBackup = async () => {
     setLoading(true)
     try {
-      const allData = await exportAll()
-      exportBackup(allData, trackers)
+      const key = userKey(user)
+      const [journal, settings, kms] = await Promise.all([exportAll(), getBackupSettings(key), getAllKms(key)])
+      exportBackup({ journal, settings, kms })
       setMessage('Backup exportado.')
     } catch {
       setMessage('Error al exportar backup.')
-    }
-    setLoading(false)
-  }
-
-  const handleImportMarkdown = async (file: File) => {
-    setLoading(true)
-    try {
-      const text = await file.text()
-      let parsed = parseMarkdownMonth(text)
-      if (!parsed || parsed.entries.length === 0) {
-        parsed = parseLegacyMarkdownMonth(text)
-      }
-      if (!parsed || parsed.entries.length === 0) {
-        setMessage('Archivo Markdown no válido. Debe ser un archivo exportado de A diario.')
-        return
-      }
-      const byMonth: Record<string, JournalEntry[]> = {}
-      for (const entry of parsed.entries) {
-        const monthKey = entry.date.slice(0, 7)
-        if (!byMonth[monthKey]) byMonth[monthKey] = []
-        byMonth[monthKey].push(entry)
-      }
-      let totalImported = 0
-      for (const [monthKey, entries] of Object.entries(byMonth)) {
-        const [y, m] = monthKey.split('-')
-        const monthNum = String(Number(m))
-        const existing = await getMonthEntry(userKey(user), y, m) || {}
-        for (const entry of entries) {
-          if (!existing[monthNum]) existing[monthNum] = {}
-          existing[monthNum][entry.date] = entry
-        }
-        await importData(userKey(user), { [monthKey]: existing })
-        totalImported += entries.length
-      }
-      const monthCount = Object.keys(byMonth).length
-      setMessage(`${totalImported} entradas importadas en ${monthCount} mes${monthCount > 1 ? 'es' : ''}.`)
-    } catch (err) {
-      console.error('Import error:', err)
-      setMessage('Error al importar.')
     }
     setLoading(false)
   }
@@ -196,12 +163,23 @@ export default function ArchivePage({ user, trackers, exportAll }: ArchivePagePr
         setMessage('Archivo no válido. Debe ser un backup de A diario.')
         return
       }
-      await importData(userKey(user), parsed.journal as Record<string, MonthData>)
-      setMessage('Datos importados correctamente.')
+      const key = userKey(user)
+      if (!window.confirm('Se van a sumar los días que falten y los que sean más nuevos en el backup. El resto no se toca. ¿Seguir?')) return
+      const { added, kept } = await importData(key, parsed.journal)
+      await restoreMissingKms(key, parsed.kms)
+      if (
+        Object.keys(parsed.settings).length > 0 &&
+        window.confirm('¿Reemplazar también tu configuración actual (hábitos, preguntas y listas) por la del backup?')
+      ) {
+        await restoreBackupSettings(key, parsed.settings)
+      }
+      window.alert(`Listo: ${added} días restaurados y ${kept} que quedaron como estaban.`)
+      onImported()
     } catch {
       setMessage('Error al importar.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   return (
@@ -226,7 +204,7 @@ export default function ArchivePage({ user, trackers, exportAll }: ArchivePagePr
 
         <div className="archive-card">
           <h4>Exportar todo</h4>
-          <p>Descargá todos tus datos en un archivo JSON.</p>
+          <p>Descargá un ZIP con un archivo de texto por mes, para leerlo donde quieras. Las fotos van como enlaces.</p>
           <button className="btn btn-primary" onClick={handleExportAll} disabled={loading}>
             Exportar todo
           </button>
@@ -234,7 +212,7 @@ export default function ArchivePage({ user, trackers, exportAll }: ArchivePagePr
 
         <div className="archive-card">
           <h4>Backup completo</h4>
-          <p>Descargá un backup completo con todas las entradas y configuración.</p>
+          <p>Todas las entradas, comidas, hábitos, preguntas, listas de palabras y km de bici (.json). Las fotos van como enlaces.</p>
           <button className="btn btn-primary" onClick={handleExportBackup} disabled={loading}>
             Descargar backup
           </button>
@@ -242,27 +220,14 @@ export default function ArchivePage({ user, trackers, exportAll }: ArchivePagePr
 
         <div className="archive-card">
           <h4>Importar respaldo</h4>
-          <p>Restaurá un backup previamente exportado (.json).</p>
+          <p>Sumá los días de un backup (.json). Lo que tengas más nuevo no se pisa.</p>
           <input
             type="file"
             accept=".json"
             onChange={(e) => {
               const file = e.target.files?.[0]
+              e.target.value = ''
               if (file) handleImport(file)
-            }}
-            className="file-input"
-          />
-        </div>
-
-        <div className="archive-card">
-          <h4>Importar Markdown</h4>
-          <p>Importá entradas desde un archivo Markdown exportado de A diario (.md).</p>
-          <input
-            type="file"
-            accept=".md,.markdown"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) handleImportMarkdown(file)
             }}
             className="file-input"
           />

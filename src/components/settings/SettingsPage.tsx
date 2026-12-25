@@ -3,12 +3,10 @@ import TrackersSettings from './TrackersSettings'
 
 interface SettingsPageProps {
   trackers: Tracker[]
-  ecosEnabled: boolean
   reflectionPrompts: ReflectionPrompt[]
   drinkKeywords: string[]
   extraStopWords: string[]
   onTrackersUpdate: (trackers: Tracker[]) => void
-  onEcosToggle: (enabled: boolean) => void
   onReflectionPromptsUpdate: (prompts: ReflectionPrompt[]) => void
   onDrinkKeywordsUpdate: (keywords: string[]) => void
   onExtraStopWordsUpdate: (words: string[]) => void
@@ -16,12 +14,10 @@ interface SettingsPageProps {
 
 export default function SettingsPage({
   trackers,
-  ecosEnabled,
   reflectionPrompts,
   drinkKeywords,
   extraStopWords,
   onTrackersUpdate,
-  onEcosToggle,
   onReflectionPromptsUpdate,
   onDrinkKeywordsUpdate,
   onExtraStopWordsUpdate,
@@ -52,24 +48,6 @@ export default function SettingsPage({
 
   return (
     <div className="settings-page">
-      <div className="settings-section">
-        <h3>Integración con Ecos</h3>
-        <p className="settings-desc">
-          Vincula entradas del diario con elementos de Ecos (libros, personas, proyectos, charlas, podcast).
-        </p>
-        <label className="settings-toggle">
-          <span>Vínculos con Ecos</span>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={ecosEnabled}
-              onChange={(e) => onEcosToggle(e.target.checked)}
-            />
-            <span className="switch-slider" />
-          </label>
-        </label>
-      </div>
-
       <div className="settings-section">
         <h3>Preguntas de reflexión</h3>
         <p className="settings-desc">

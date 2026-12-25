@@ -1,4 +1,5 @@
 import { getAllData } from './journalService'
+import { normalizeMonths } from '../utils/monthData'
 
 export interface PhotoItem {
   url: string
@@ -13,7 +14,7 @@ function decodeHtml(s: string): string {
 
 export async function getAllPhotos(uid: string): Promise<PhotoItem[]> {
   try {
-    const allData = await getAllData(uid)
+    const allData = normalizeMonths(await getAllData(uid))
     const result: PhotoItem[] = []
     for (const monthKey of Object.keys(allData).sort()) {
       const monthData = allData[monthKey]

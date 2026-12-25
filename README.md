@@ -129,13 +129,6 @@ users/{uid}/journal/{year}-{month}.json
 - No hay rutas públicas ni datos anónimos
 - El usuario puede exportar toda su información en cualquier momento
 
-## Integración con Ecos
-
-A diario puede vincular entradas con elementos de [Ecos](https://github.com/gauf10/ecos) (libros, personas, proyectos, charlas, podcast).
-
-Los vínculos son unidireccionales: desde A diario se enlaza hacia Ecos como fuente de verdad.
-
-Ver `src/types/journal.ts` → `EcosLink`.
 
 ## Licencia
 
