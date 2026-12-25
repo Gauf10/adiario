@@ -1,6 +1,6 @@
 # ADR base
 
-Estado: **borrador, a confirmar por el dueño del proyecto** (2026-12-25). Reúne lo que ya se decidió; los agentes no lo modifican.
+Estado: **confirmado por el dueño del proyecto** (2026-12-25). Los agentes no lo modifican.
 
 1. **Lo primero es no perder texto.** Ante la duda entre guardar de más o perder algo, se guarda. Ningún cambio puede reemplazar en silencio lo ya escrito.
 2. **Uso personal y privado, de un solo usuario.** El acceso se limita por UID en `src/config.ts` y `storage.rules`; Firestore solo permite a cada cuenta su propio nodo.
